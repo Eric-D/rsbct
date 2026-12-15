@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-15
+
+First release.
+
+### Configuration sources
+
+- Local `application*.properties`, `.yml` and `.yaml` files of `--config-dir`, read and merged in the Spring Cloud Config order: `application`, `application-<app>`, then `application-<profile>` and `application-<app>-<profile>` for each active profile; `.properties` wins over YAML for a given name.
+- Multi-document YAML, with `spring.config.activate.on-profile` values, lists and expressions (`!`, `&`, `|`, parentheses). Numbers keep their original writing (`1.10` stays `1.10`).
+- `.properties` files in the Java / Spring Boot format: `#` / `!` comments, `=`, `:` or space separator, `\` line continuation, `\t` `\n` `\uXXXX` escapes.
+- Environment variables, all of them or only those starting with `--env-prefix`.
+- Spring Cloud Config client: application, profiles and label (`feature/x` supported), Basic authentication (options or credentials in the URL), token authentication (`Authorization: Bearer` or a custom header), timeout and retry of transient errors (connection, timeout, HTTP 5xx / 408 / 429), arrays and objects of the response flattened, `-k` / `--insecure`.
+- Profiles from `--active-profile`, `SPRING_PROFILES_ACTIVE` or `ACTIVE_PROFILE` (default `default`).
+
+### Placeholders
+
+- `${key}` and `${key:default}` resolved recursively, as in Spring, with nested defaults (`${a:${b}-x}`), several placeholders per value and `\${` for a literal `${`.
+- Environment variables can be referenced; their own values are taken as is.
+- A missing key without default or a circular reference is reported as a warning, and becomes a blocking error only when a template uses it (with the key and the reason, e.g. the cycle `a -> b -> a`).
+
+### Templates
+
+- [Tera 2](https://github.com/Keats/tera) templates (Jinja2-like syntax); configuration keys exposed as nested objects and lists (`{{ server.port }}`, `{{ hosts[0].name }}`).
+- `get_config` filter and function for the raw value of a flat key.
+- `flatten` function: an object as `{ "flat.path": value }`.
+- `calcul` filter: arithmetic with byte units (`"1g - 512m" | calcul` gives `512m`), `floor`, `round`, `min`, `max`, `sqrt`… and a `default` on error.
+- `sha256` filter and function.
+- Includes relative to the current template, lists of candidates (`{% include ["a", "b"] %}`) and `ignore missing`.
+- `get_env` function, `matching` regex test, and the `date`, `now`, `slugify`, `urlencode`, `json_encode`, `filesizeformat`, `b64_encode`… filters of tera-contrib.
+
+### Generation
+
+- Every file of `--input-dir` rendered to the same relative path in `--output-dir`, with the permissions of its template.
+- `--exclude` (files never generated, e.g. partials) and `--copy` (files copied as is, e.g. binaries) glob patterns.
+- Every template rendered in memory before anything is written: on error, every failing template is listed and nothing is written.
+- `--clean-output`, refused on dangerous folders (`/`, home, current folder or a parent, folder containing the templates).
+- `--dry-run` to check the configuration and the templates without writing anything.
+
+### Command line and logs
+
+- Every option available as an environment variable: the Spring name when there is one, otherwise `RSBCT_<OPTION>`.
+- `-v` / `-q` log levels, `--show-overrides` to log the keys overridden while merging.
+- Configuration values masked (`****`) in every log, unless `--show-values`; the password of a Spring Cloud Config URL always masked.
+- Explicit error messages with their causes, exit code `1` on any blocking error.
+- `--help-ai`: a complete Markdown reference for AI agents.
+
+### Distribution
+
+- Binaries for Linux x86_64 / ARM64 (glibc and static musl), macOS x86_64 / ARM64 and Windows x86_64, with a `SHA256SUMS` file and a CycloneDX SBOM.
+
+[Unreleased]: https://github.com/Eric-D/rsbct/compare/1.0.0...HEAD
+[1.0.0]: https://github.com/Eric-D/rsbct/releases/tag/1.0.0

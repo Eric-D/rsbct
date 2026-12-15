@@ -1,0 +1,10 @@
+ref={{ ref }}
+chain={{ chain }}
+default={{ default }}
+empty_default=[{{ empty_default }}]
+nested={{ nested }}
+url={{ url }}
+escaped={{ escaped }}
+from_env={{ from_env }}
+script={{ SCRIPT }} (value of an environment variable, not resolved)
+unclosed={{ unclosed }}

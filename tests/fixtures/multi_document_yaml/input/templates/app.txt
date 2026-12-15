@@ -1,0 +1,5 @@
+name={{ app.name }}
+version={{ app.version }} (original spelling kept)
+url={{ app.url }} (on-profile prod document applied, [dev, staging] document ignored)
+mode={{ app.mode }} (!prod document ignored)
+replicas={{ app.replicas }} (conf/application-prod.yml read, ./application.properties outside --config-dir ignored)

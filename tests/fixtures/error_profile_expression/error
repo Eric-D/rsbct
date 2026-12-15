@@ -1,0 +1,1 @@
+./application.yml: invalid profile expression in spring.config.activate.on-profile 'prod &': profile expected at the end of the expression

@@ -1,0 +1,3 @@
+2 template(s) failed to render out of 3
+- cannot render the template b_render.txt
+- the template c_placeholder.txt uses unresolved keys

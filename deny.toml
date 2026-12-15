@@ -1,0 +1,39 @@
+# cargo-deny configuration: vulnerabilities, licenses, sources and duplicates.
+# Run by the CI; locally: cargo deny check
+
+[graph]
+all-features = true
+
+[advisories]
+# Any vulnerability, unmaintained, unsound or yanked crate fails the CI.
+yanked = "deny"
+
+[licenses]
+# Licenses compatible with a distribution under MIT.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The crate of the project is not published on crates.io (publish = false).
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

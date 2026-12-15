@@ -1,0 +1,22 @@
+{% include "partials/header.txt" %}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ app.name }}
+spec:
+  replicas: {{ replicas }}
+  template:
+    spec:
+      containers:
+        - name: {{ app.name }}
+          ports:
+            - containerPort: {{ app.port }}
+          env:
+            - name: JAVA_OPTS
+              # 75 % of the memory limit of the pod
+              value: "-Xmx{{ ("floor(" ~ pod.memory ~ " * 0.75)") | calcul | replace(from="b", to="") }}"
+            - name: DB_URL
+              value: "jdbc:postgresql://{{ datasource.host }}:{{ datasource.port }}/{{ datasource.name }}"
+          resources:
+            limits:
+              memory: "{{ pod.memory | calcul | replace(from="b", to="") }}"

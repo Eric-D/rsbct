@@ -1,0 +1,4 @@
+--exclude
+_partials/**
+--copy
+*.png,helm/

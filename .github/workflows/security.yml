@@ -1,0 +1,75 @@
+name: Security audit
+
+# Checks the dependencies against the RustSec advisory database (CVEs,
+# unmaintained or yanked crates). Runs every day, since a new advisory can
+# affect code that did not change, and when the dependencies change.
+# A scheduled run that finds a problem opens (or updates) an issue labelled
+# `security`; it is closed automatically once the audit is clean again.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, Cargo.toml, deny.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: cargo deny advisories
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny
+      - name: Audit
+        id: audit
+        run: |
+          set +e
+          cargo deny --color never check advisories > report.txt 2>&1
+          status=$?
+          set -e
+          {
+            echo "## Security audit"
+            echo
+            if [ "$status" -eq 0 ]; then
+              echo "No known vulnerability, unmaintained or yanked crate in \`Cargo.lock\`."
+            else
+              echo "**Problems found** in the dependencies of \`Cargo.lock\`:"
+            fi
+            echo
+            echo '```'
+            cat report.txt
+            echo '```'
+          } > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the security issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.audit.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Security audit: problems in the dependencies"
+          gh label create security --color B60205 --description "Security issue" 2>/dev/null || true
+          issue=$(gh issue list --state open --label security --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ "$STATUS" -ne 0 ]; then
+            printf '%s\n\nRun: %s\n' "$(cat summary.md)" "$RUN_URL" > body.md
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body-file body.md
+            else
+              gh issue create --title "$title" --label security --body-file body.md
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "The audit is clean again: $RUN_URL"
+          fi
+      - name: Fail on problems
+        if: steps.audit.outputs.status != '0'
+        run: exit 1

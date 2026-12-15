@@ -1,0 +1,21 @@
+# Read because the .yaml extension is accepted like .yml
+app:
+  name: catalog
+  version: 1.10
+  url: http://localhost
+  mode: common
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+app:
+  url: https://catalog.prod
+---
+spring.config.activate.on-profile: "!prod"
+app:
+  mode: non-prod
+---
+spring.config.activate.on-profile: [dev, staging]
+app:
+  url: http://dev

@@ -1,0 +1,8 @@
+a={{ a }} (application.yml only)
+b={{ b }} (.properties wins over .yml with the same name)
+c={{ c }} (application-app wins over application)
+d={{ d }} (profile b, declared after a, wins)
+e={{ e }} (application-app-a wins over application-a)
+f={{ f }} (environment variable wins over files)
+env={{ ENV_VARIABLE }}
+g={{ g | default(value="undefined") }} (inactive profile ignored)

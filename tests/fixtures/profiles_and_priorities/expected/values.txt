@@ -1,0 +1,8 @@
+a=yml (application.yml only)
+b=properties (.properties wins over .yml with the same name)
+c=app (application-app wins over application)
+d=profile-b (profile b, declared after a, wins)
+e=app-a (application-app-a wins over application-a)
+f=env (environment variable wins over files)
+env=from-env
+g=undefined (inactive profile ignored)

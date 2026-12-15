@@ -1,0 +1,13 @@
+# cargo-release configuration (https://github.com/crate-ci/cargo-release)
+#   cargo release 1.0.0            # dry run
+#   cargo release 1.0.0 --execute  # bumps Cargo.toml and CHANGELOG.md, commits, tags, pushes
+# The release workflow checks that the tag matches the version of Cargo.toml.
+allow-branch = ["main"]
+publish = false
+tag-name = "{{version}}"
+tag-message = "Version {{version}}"
+pre-release-commit-message = "Version {{version}}"
+pre-release-replacements = [
+  { file = "CHANGELOG.md", search = "## \\[Unreleased\\]", replace = "## [Unreleased]\n\n## [{{version}}] - {{date}}", exactly = 1 },
+  { file = "CHANGELOG.md", search = "\\[Unreleased\\]: https://github.com/Eric-D/rsbct/commits/main", replace = "[Unreleased]: https://github.com/Eric-D/rsbct/compare/{{version}}...HEAD\n[{{version}}]: https://github.com/Eric-D/rsbct/releases/tag/{{version}}", exactly = 1 },
+]

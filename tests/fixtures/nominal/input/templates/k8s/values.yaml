@@ -1,0 +1,5 @@
+memory: {{ pod.memory | calcul(default=true) }}
+heap: {{ ("floor(" ~ pod.memory ~ " * 0.75)") | calcul }}
+cpu: {{ "1.5 * 2" | calcul }}
+first_user: {% set db = flatten(key="database") %}{{ db["users[0].name"] }}
+checksum: {{ app.name | sha256 }}

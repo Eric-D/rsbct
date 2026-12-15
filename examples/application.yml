@@ -1,0 +1,17 @@
+# Configuration shared by every profile
+app:
+  name: catalog
+  port: 8080
+datasource:
+  host: ${DB_HOST:localhost}
+  port: 5432
+  name: catalog
+replicas: 1
+pod:
+  # Memory limit of the pod, injected by Kubernetes in production
+  memory: ${POD_RESOURCES_LIMIT_MEMORY:1168113664}b
+backends:
+  - name: api
+    port: 8081
+  - name: admin
+    port: 8082

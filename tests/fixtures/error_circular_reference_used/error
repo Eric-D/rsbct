@@ -1,0 +1,1 @@
+get_config: key 'b' is unresolved: circular reference a -> b -> c -> a

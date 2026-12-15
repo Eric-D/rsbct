@@ -1,0 +1,8 @@
+database:
+  host: db.local
+  port: 5432
+  users:
+    - name: alice
+    - name: bob
+features:
+  cache: true

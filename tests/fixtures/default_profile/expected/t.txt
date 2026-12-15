@@ -1,0 +1,3 @@
+name=base
+profile=default
+application-application=not read

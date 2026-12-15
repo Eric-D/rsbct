@@ -1,0 +1,10 @@
+ref=value
+chain=value-suffix
+default=by-default
+empty_default=[]
+nested=value-suffix
+url=http://localhost:8080
+escaped=${base} is value
+from_env=/opt/app
+script=echo ${HOME} ${unknown} (value of an environment variable, not resolved)
+unclosed=${no end

@@ -1,0 +1,2 @@
+the template conf.txt uses unresolved keys
+- url: ${host} does not exist and has no default value

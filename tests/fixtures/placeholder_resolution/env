@@ -1,0 +1,2 @@
+DIRECTORY=/opt
+SCRIPT=echo ${HOME} ${unknown}

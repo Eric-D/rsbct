@@ -1,0 +1,3 @@
+app={{ APP_NAME }}
+name={{ name }}
+secret={% if SECRET_CI is defined %}exposed{% else %}not exposed{% endif %}

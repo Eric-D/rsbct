@@ -1,0 +1,5 @@
+name=catalog
+version=1.10 (original spelling kept)
+url=https://catalog.prod (on-profile prod document applied, [dev, staging] document ignored)
+mode=common (!prod document ignored)
+replicas=3 (conf/application-prod.yml read, ./application.properties outside --config-dir ignored)

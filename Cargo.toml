@@ -1,0 +1,59 @@
+[package]
+name = "rsbct"
+version = "1.0.0"
+edition = "2024"
+# MSRV, checked by the CI
+rust-version = "1.99"
+description = "Generate files from Tera templates and Spring Boot configuration (application files, environment, Spring Cloud Config)"
+license = "MIT"
+repository = "https://github.com/Eric-D/rsbct"
+readme = "README.md"
+keywords = ["spring", "spring-cloud-config", "templating", "tera", "configuration"]
+categories = ["command-line-utilities", "template-engine", "config"]
+publish = false
+
+[dependencies]
+# CLI and logs
+clap = { version = "4.6", features = ["derive", "env", "suggestions", "color", "wrap_help"] }
+log = "0.4.34"
+env_logger = "0.11.11"
+# typed errors
+thiserror = "2"
+# configuration sources: YAML, JSON (Spring Cloud Config), synchronous HTTP
+# client (rustls, system certificates)
+yaml-rust2 = "0.13"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier", "json"] }
+base64 = "0.23"
+# templating and extensions (calcul, sha256, include)
+tera = { version = "2.4", features = ["preserve_order"] }
+tera-contrib = { version = "0.3", features = ["base64", "date", "filesize_format", "format", "json", "rand", "regex", "slug", "urlencode"] }
+exmex = "0.22"
+sha2 = "0.11"
+regex = "1.13"
+walkdir = "2.5.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Assumed exceptions: Tera filters and functions take `Kwargs` by value,
+# short names (`key` / `keys`) and arms listed one per unit read better
+needless_pass_by_value = "allow"
+similar_names = "allow"
+match_same_arms = "allow"
+# No panic on a user error: errors go up to main (allowed in tests, see clippy.toml)
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+tempfile = "3.27.0"
+
+# Smaller and faster release binary
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
