@@ -103,23 +103,17 @@ impl TemplateConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn config(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
-    }
+    use crate::test_util::values;
 
     #[test]
     fn existing_key() {
-        let config = TemplateConfig::new(config(&[("myKey", "myVal")]));
+        let config = TemplateConfig::new(values(&[("myKey", "myVal")]));
         assert_eq!(config.get("myKey").unwrap(), "myVal");
     }
 
     #[test]
     fn missing_key() {
-        let config = TemplateConfig::new(config(&[("myKey", "myVal")]));
+        let config = TemplateConfig::new(values(&[("myKey", "myVal")]));
         let err = config.get("myKey2").unwrap_err();
         assert!(err.to_string().contains("'myKey2' does not exist"));
     }
@@ -127,7 +121,7 @@ mod tests {
     #[test]
     fn unresolved_key() {
         let config = TemplateConfig::with_unresolved(
-            config(&[("ok", "v")]),
+            values(&[("ok", "v")]),
             BTreeMap::from([(
                 "a.b".to_string(),
                 Unresolved::Missing("missing".to_string()),

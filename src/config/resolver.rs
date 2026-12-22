@@ -187,13 +187,10 @@ pub(crate) fn resolve(raw: &HashMap<String, String>, literal: &HashSet<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::values;
 
     fn run(pairs: &[(&str, &str)]) -> Resolved {
-        let raw: HashMap<String, String> = pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        resolve(&raw, &HashSet::new())
+        resolve(&values(pairs), &HashSet::new())
     }
 
     fn value(resolved: &Resolved, key: &str) -> String {
@@ -289,14 +286,11 @@ mod tests {
 
     #[test]
     fn literal_values_not_resolved_but_referenceable() {
-        let raw: HashMap<String, String> = [
+        let raw = values(&[
             ("PS1", "${debian_chroot:+($debian_chroot)}"),
             ("HOME", "/home/x"),
             ("dir", "${HOME}/app"),
-        ]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+        ]);
         let literal: HashSet<String> = ["PS1".to_string(), "HOME".to_string()].into();
         let r = resolve(&raw, &literal);
         assert_eq!(r.values["PS1"], "${debian_chroot:+($debian_chroot)}");

@@ -2,6 +2,7 @@
 //! (passwords, CI tokens). Values are only shown with `--show-values`.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Replaces a masked value
@@ -23,27 +24,29 @@ fn masked(value: &str, show: bool) -> &str {
     if show { value } else { MASK }
 }
 
+/// Position of the `user:password` part of a URL, before its `@`
+pub(crate) fn userinfo(url: &str) -> Option<Range<usize>> {
+    let start = url.find("://")? + 3;
+    let end = url[start..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| start + i);
+    let at = url[start..end].rfind('@')?;
+    Some(start..start + at)
+}
+
 /// URL without its password (`https://user:****@host/...`), always masked
 pub(crate) fn url_without_password(url: &str) -> Cow<'_, str> {
-    let Some(scheme_end) = url.find("://").map(|i| i + 3) else {
+    let Some(range) = userinfo(url) else {
         return Cow::Borrowed(url);
     };
-    let authority_end = url[scheme_end..]
-        .find(['/', '?', '#'])
-        .map_or(url.len(), |i| scheme_end + i);
-    let authority = &url[scheme_end..authority_end];
-    let Some(at) = authority.rfind('@') else {
-        return Cow::Borrowed(url);
-    };
-    let Some(colon) = authority[..at].find(':') else {
-        return Cow::Borrowed(url);
-    };
-    Cow::Owned(format!(
-        "{}{}:{MASK}{}",
-        &url[..scheme_end],
-        &authority[..colon],
-        &url[scheme_end + at..]
-    ))
+    match url[range.clone()].split_once(':') {
+        Some((user, _)) => Cow::Owned(format!(
+            "{}{user}:{MASK}{}",
+            &url[..range.start],
+            &url[range.end..]
+        )),
+        None => Cow::Borrowed(url),
+    }
 }
 
 #[cfg(test)]

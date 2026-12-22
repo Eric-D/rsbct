@@ -1,30 +1,12 @@
-//! Input files listing and output folder handling
+//! Output folder handling
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use log::{debug, warn};
-use walkdir::{DirEntry, WalkDir};
+use log::debug;
 
 use crate::error::{CleanRefusal, FileError};
-
-/// Regular files of `dir`, recursively. Symbolic links are not followed:
-/// they are ignored, with a warning.
-pub(crate) fn list_files(dir: &Path) -> Result<Vec<DirEntry>, walkdir::Error> {
-    let entries = WalkDir::new(dir)
-        .into_iter()
-        .collect::<Result<Vec<DirEntry>, walkdir::Error>>()?;
-    Ok(entries
-        .into_iter()
-        .filter(|e| {
-            if e.path_is_symlink() {
-                warn!("Symbolic link ignored: {}", e.path().display());
-            }
-            e.file_type().is_file()
-        })
-        .collect())
-}
 
 /// Creates the output folder, after emptying it with `clean`
 pub(crate) fn prepare_output(dir: &Path, clean: bool) -> io::Result<()> {
@@ -183,22 +165,5 @@ mod tests {
     fn prepare_output_fails_on_a_file() {
         let file = tempfile::NamedTempFile::new().unwrap();
         assert!(prepare_output(file.path(), false).is_err());
-    }
-
-    #[test]
-    fn list_files_recursively() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("a.txt"), "a").unwrap();
-        std::fs::write(dir.join("sub/b.txt"), "b").unwrap();
-
-        let mut files: Vec<String> = list_files(dir)
-            .unwrap()
-            .iter()
-            .map(|e| e.file_name().to_str().unwrap().to_string())
-            .collect();
-        files.sort();
-        assert_eq!(files, vec!["a.txt", "b.txt"]);
     }
 }
