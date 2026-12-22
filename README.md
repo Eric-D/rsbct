@@ -10,7 +10,7 @@ Typical use: generate Kubernetes manifests, nginx or Helm values, scripts or any
 
 ## Installation
 
-**Prebuilt binaries** for Linux (x86_64 and ARM64, glibc or static musl), macOS (Intel and Apple Silicon) and Windows are attached to each [release](https://github.com/Eric-D/rsbct/releases), with a `SHA256SUMS` file:
+**Prebuilt binaries** for Linux (x86_64 and ARM64, static binaries that run on every distribution), macOS (Intel and Apple Silicon) and Windows are attached to each [release](https://github.com/Eric-D/rsbct/releases), with a `SHA256SUMS` file:
 
 ```bash
 VERSION=1.0.0
@@ -261,7 +261,7 @@ The configuration often holds secrets (passwords, CI tokens):
 - Prefer the `SPRING_CLOUD_CONFIG_PASSWORD` variable to the `--spring-cloud-config-password` option, visible to every user of the machine (`ps`).
 - By default **every** environment variable is available to the templates (in CI: job tokens, etc.). `--env-prefix APP_` restricts them to `APP_*`.
 
-The dependencies are checked every day against the [RustSec](https://rustsec.org/) advisory database, and kept up to date by Renovate (security fixes are proposed immediately). Each release comes with a CycloneDX SBOM (`rsbct-<version>.cdx.json`) listing the crates built into the binary, for your own vulnerability scanners (Trivy, Grype…).
+The dependencies are checked every day against the [RustSec](https://rustsec.org/) advisory database, and kept up to date by Dependabot (security fixes are proposed immediately). Each release comes with a CycloneDX SBOM (`rsbct-<version>.cdx.json`) listing the crates built into the binary, for your own vulnerability scanners (Trivy, Grype…).
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

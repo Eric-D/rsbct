@@ -23,7 +23,7 @@ cargo deny check                             # cargo install --locked cargo-deny
 
 The CI runs the same checks on each pull request, plus a build for Windows, macOS and Linux musl, and the tests with the minimum supported Rust version.
 
-Dependencies are updated by [Renovate](https://docs.renovatebot.com/) (`renovate.json`): one grouped pull request per week for the crates, one for the GitHub Actions (pinned by commit SHA), and an immediate one for a security fix. The *Security audit* workflow checks `Cargo.lock` against the RustSec database every day and opens an issue labelled `security` when a dependency is affected.
+Dependencies are updated by Dependabot (`.github/dependabot.yml`): one grouped pull request per week for the minor and patch updates of the crates, one for the GitHub Actions (pinned by commit SHA), and an immediate one for a security fix. The *Security audit* workflow checks `Cargo.lock` against the RustSec database every day and opens an issue labelled `security` when a dependency is affected.
 
 ## Code organisation
 
