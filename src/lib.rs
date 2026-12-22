@@ -10,13 +10,16 @@ use log::{debug, info, warn};
 
 use crate::config::Source;
 use crate::template::context::TemplateConfig;
-use crate::template::engine::{Generation, Selection};
+use crate::template::engine::Generation;
 use crate::template::glob::Patterns;
+use crate::template::input::Selection;
 
 mod config;
 pub mod error;
 mod redact;
 mod template;
+#[cfg(test)]
+mod test_util;
 
 pub use config::scc::SccOptions;
 pub use error::{AppError, format_error_chain};

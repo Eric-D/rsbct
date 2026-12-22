@@ -15,7 +15,7 @@ use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::Options;
 use crate::error::SccError;
-use crate::redact::url_without_password;
+use crate::redact::{url_without_password, userinfo};
 
 /// Wait between two attempts: 1 s, then doubled, at most 4 s
 const RETRY_FIRST_WAIT: Duration = Duration::from_secs(1);
@@ -80,23 +80,16 @@ fn encode_segment(segment: &str) -> String {
 
 /// URL without credentials, and the `user:password@` credentials if any
 fn split_credentials(uri: &str) -> (String, Option<(String, String)>) {
-    let Some(scheme_end) = uri.find("://").map(|i| i + 3) else {
+    let Some(range) = userinfo(uri) else {
         return (uri.to_string(), None);
     };
-    let authority_end = uri[scheme_end..]
-        .find(['/', '?', '#'])
-        .map_or(uri.len(), |i| scheme_end + i);
-    match uri[scheme_end..authority_end].rfind('@') {
-        Some(at) => {
-            let userinfo = &uri[scheme_end..scheme_end + at];
-            let (user, password) = userinfo.split_once(':').unwrap_or((userinfo, ""));
-            (
-                format!("{}{}", &uri[..scheme_end], &uri[scheme_end + at + 1..]),
-                Some((user.to_string(), password.to_string())),
-            )
-        }
-        None => (uri.to_string(), None),
-    }
+    let (user, password) = uri[range.clone()]
+        .split_once(':')
+        .unwrap_or((&uri[range.clone()], ""));
+    (
+        format!("{}{}", &uri[..range.start], &uri[range.end + 1..]),
+        Some((user.to_string(), password.to_string())),
+    )
 }
 
 /// `<uri>/<application>/<profiles>[/<label>]`: trailing `/` of the URI
@@ -179,7 +172,6 @@ fn is_transient(result: &Result<ureq::http::Response<ureq::Body>, ureq::Error>) 
 
 fn fetch(scc: &SccOptions, url: &str) -> Result<Environment, SccError> {
     let (url, url_credentials) = split_credentials(url);
-    let shown_url = url_without_password(&url).into_owned();
 
     let mut tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
     if scc.insecure {
@@ -220,10 +212,10 @@ fn fetch(scc: &SccOptions, url: &str) -> Result<Environment, SccError> {
         }
         match &result {
             Ok(r) => warn!(
-                "Attempt {attempt}: HTTP {} from {shown_url}, retrying in {wait:?}",
+                "Attempt {attempt}: HTTP {} from {url}, retrying in {wait:?}",
                 r.status()
             ),
-            Err(e) => warn!("Attempt {attempt}: {shown_url} ({e}), retrying in {wait:?}"),
+            Err(e) => warn!("Attempt {attempt}: {url} ({e}), retrying in {wait:?}"),
         }
         thread::sleep(wait);
         wait = (wait * 2).min(RETRY_MAX_WAIT);
@@ -231,21 +223,18 @@ fn fetch(scc: &SccOptions, url: &str) -> Result<Environment, SccError> {
     };
 
     let mut response = response.map_err(|source| SccError::Connection {
-        url: shown_url.clone(),
+        url: url.clone(),
         source: Box::new(source),
     })?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(SccError::Status {
-            url: shown_url,
-            status,
-        });
+        return Err(SccError::Status { url, status });
     }
     response
         .body_mut()
         .read_json::<Environment>()
         .map_err(|source| SccError::InvalidResponse {
-            url: shown_url,
+            url,
             source: Box::new(source),
         })
 }
@@ -284,6 +273,7 @@ pub(crate) fn load(options: &Options) -> Result<HashMap<String, String>, SccErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::values;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
@@ -327,7 +317,7 @@ mod tests {
     fn flattened_values_and_null_ignored() {
         let source = serde_json::json!({
             "s": "v", "n": 1.5, "b": true, "nul": null,
-            "liste": ["a", {"k": "x"}], "obj": {"a": {"b": 2}}
+            "list": ["a", {"k": "x"}], "obj": {"a": {"b": 2}}
         });
         let Value::Object(map) = source else {
             unreachable!()
@@ -339,17 +329,14 @@ mod tests {
             }],
             false,
         );
-        let expected: HashMap<String, String> = [
+        let expected = values(&[
             ("s", "v"),
             ("n", "1.5"),
             ("b", "true"),
-            ("liste[0]", "a"),
-            ("liste[1].k", "x"),
+            ("list[0]", "a"),
+            ("list[1].k", "x"),
             ("obj.a.b", "2"),
-        ]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+        ]);
         assert_eq!(merged, expected);
     }
 
@@ -367,12 +354,12 @@ mod tests {
     /// Test HTTP server: answers the requests in order with (status, body)
     /// and returns the received requests (request line + headers)
     fn serve(responses: Vec<(u16, &'static str)>) -> (String, mpsc::Receiver<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
+        let listner = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listner.local_addr().unwrap());
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             for (status, body) in responses {
-                let (mut stream, _) = listener.accept().unwrap();
+                let (mut stream, _) = listner.accept().unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut request = String::new();
                 loop {
@@ -481,9 +468,9 @@ mod tests {
     #[test]
     fn unreachable_server() {
         // Closed port: connection error, password absent from the message
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        let listner = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listner.local_addr().unwrap().port();
+        drop(listner);
         let mut scc = options("x");
         scc.retry_duration = Duration::ZERO;
         let err = fetch(&scc, &format!("http://u:secret@127.0.0.1:{port}/a/b")).unwrap_err();

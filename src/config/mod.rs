@@ -69,13 +69,7 @@ pub(crate) fn merge_into(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-            .collect()
-    }
+    use crate::test_util::values;
 
     #[test]
     fn last_source_wins() {
@@ -86,9 +80,13 @@ mod tests {
         };
         let (merged, literal) = merge(
             vec![
-                source("local", map(&[("key1", "local"), ("key2", "local")]), false),
-                source("env", map(&[("key2", "env"), ("key3", "env")]), true),
-                source("scc", map(&[("key3", "scc")]), false),
+                source(
+                    "local",
+                    values(&[("key1", "local"), ("key2", "local")]),
+                    false,
+                ),
+                source("env", values(&[("key2", "env"), ("key3", "env")]), true),
+                source("scc", values(&[("key3", "scc")]), false),
             ],
             false,
         );
