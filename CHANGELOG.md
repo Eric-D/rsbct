@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - YAML merge keys (`<<: *base`).
 - The byte order mark at the start of a configuration file is ignored.
 - Keys mixing indexes and names (`x.0` and `x.foo`) always give an object.
+- Spring Cloud Config: the token wins over the user and password when both would use the `Authorization` header (warning), and the spaces around the profiles are not sent (`-a "dev, prod"`).
+- An empty environment variable is the same as no variable (`SPRING_CLOUD_CONFIG_URI=`), and the boolean variables accept `1` / `0`.
 
 ### Templates
 

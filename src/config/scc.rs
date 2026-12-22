@@ -103,7 +103,7 @@ fn config_url(base: &str, application: &str, profiles: &str, label: Option<&str>
         encode_segment(application),
         encode_segment(profiles)
     );
-    if let Some(label) = label.filter(|l| !l.is_empty()) {
+    if let Some(label) = label {
         url.push('/');
         url.push_str(&encode_segment(&label.replace('/', "(_)")));
     }
@@ -197,6 +197,17 @@ fn fetch(scc: &SccOptions, url: &str) -> Result<Environment, SccError> {
         (None, from_url) => from_url,
     };
 
+    // Both use the `Authorization` header, which can only be sent once
+    let credentials = if scc.token.is_some() && scc.token_header.is_none() && credentials.is_some()
+    {
+        warn!(
+            "Spring Cloud Config: the token is used and the user / password are ignored (--spring-cloud-config-token-header sends both)"
+        );
+        None
+    } else {
+        credentials
+    };
+
     let started = Instant::now();
     let mut wait = RETRY_FIRST_WAIT;
     let mut attempt = 1;
@@ -255,7 +266,7 @@ pub(crate) fn load(options: &Options) -> Result<Vec<Source>, SccError> {
     let url = config_url(
         base_url,
         &options.spring_application_name,
-        &options.active_profile,
+        &options.profiles().join(","),
         scc.label.as_deref(),
     );
     debug!(
@@ -299,10 +310,6 @@ mod tests {
         );
         assert_eq!(
             config_url("http://h", "app", "dev", None),
-            "http://h/app/dev"
-        );
-        assert_eq!(
-            config_url("http://h", "app", "dev", Some("")),
             "http://h/app/dev"
         );
     }
@@ -428,6 +435,25 @@ mod tests {
         fetch(&scc, &format!("{url}/a/b")).unwrap();
         let request = requests.recv().unwrap().to_lowercase();
         assert!(request.contains("x-config-token: token"), "{request}");
+    }
+
+    #[test]
+    fn token_and_password() {
+        let (url, requests) = serve(vec![(200, BODY), (200, BODY)]);
+        let mut scc = options(&url);
+        scc.username = Some("user".to_string());
+        scc.token = Some("token".to_string());
+        fetch(&scc, &format!("{url}/a/b")).unwrap();
+        let request = requests.recv().unwrap();
+        assert!(request.contains("Bearer token"), "{request}");
+        assert!(!request.contains("Basic"), "{request}");
+
+        // Two different headers: both are sent
+        scc.token_header = Some("X-Config-Token".to_string());
+        fetch(&scc, &format!("{url}/a/b")).unwrap();
+        let request = requests.recv().unwrap().to_lowercase();
+        assert!(request.contains("x-config-token: token"), "{request}");
+        assert!(request.contains("basic"), "{request}");
     }
 
     #[test]

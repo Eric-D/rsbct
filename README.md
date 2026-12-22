@@ -84,7 +84,7 @@ Sources are merged in this order, the last one wins:
    - YAML files may contain several documents separated by `---`, applied in order. A document with `spring.config.activate.on-profile` (a value, a list or an expression with `!`, `&`, `|` and parentheses) only applies when one of its profiles is active. Decimal numbers keep their original writing (`1.10` stays `1.10`). Merge keys (`<<: *base`) are supported.
    - `.properties` files follow the Java format: `#` / `!` comments, `=`, `:` or space separator, `\` line continuation, `\t` `\n` `\uXXXX` escapes. `#---` (or `!---`) separates documents, with the same `on-profile` rules as in YAML.
 2. **Environment variables**, all of them or only those starting with `--env-prefix` (the name is kept: `APP_URL` stays `{{ APP_URL }}`).
-3. **Spring Cloud Config**, when `--spring-cloud-config-uri` is set: `GET <uri>/<app>/<profiles>[/<label>]`, with Basic auth and/or a token. Arrays and objects of the response are flattened (`a[0]`, `a.b`), `null` values are ignored. Transient errors (connection, timeout, HTTP 5xx / 408 / 429) are retried.
+3. **Spring Cloud Config**, when `--spring-cloud-config-uri` is set: `GET <uri>/<app>/<profiles>[/<label>]`, with Basic auth or a token. Arrays and objects of the response are flattened (`a[0]`, `a.b`), `null` values are ignored. Transient errors (connection, timeout, HTTP 5xx / 408 / 429) are retried.
 
 ### Lists
 
@@ -116,7 +116,7 @@ db.url=${db.${env:dev}.url}
 
 ## Command line
 
-Every option can also be set with an environment variable: the **Spring name** when Spring has one (`SPRING_PROFILES_ACTIVE`, `SPRING_CLOUD_CONFIG_URI`…), otherwise `RSBCT_<OPTION>`. The command line wins over the variable. Boolean options are enabled without value (`--dry-run`) or with their variable set to `true`.
+Every option can also be set with an environment variable: the **Spring name** when Spring has one (`SPRING_PROFILES_ACTIVE`, `SPRING_CLOUD_CONFIG_URI`…), otherwise `RSBCT_<OPTION>`. The command line wins over the variable. Boolean options are enabled without value (`--dry-run`) or with their variable set to `true` (or `1`). An empty variable is the same as no variable.
 
 **Spring configuration**
 
@@ -135,7 +135,7 @@ Every option can also be set with an environment variable: the **Spring name** w
 | `--spring-cloud-config-username` | `SPRING_CLOUD_CONFIG_USERNAME` | *(none)* | User (Basic auth) |
 | `--spring-cloud-config-password` | `SPRING_CLOUD_CONFIG_PASSWORD` | *(none)* | Password. Credentials may also be in the URL (`https://user:password@host`) |
 | `--spring-cloud-config-token` | `SPRING_CLOUD_CONFIG_TOKEN` | *(none)* | Token, sent as `Authorization: Bearer <token>` |
-| `--spring-cloud-config-token-header` | `RSBCT_SPRING_CLOUD_CONFIG_TOKEN_HEADER` | *(none)* | Header carrying the token instead (e.g. `X-Config-Token`) |
+| `--spring-cloud-config-token-header` | `RSBCT_SPRING_CLOUD_CONFIG_TOKEN_HEADER` | *(none)* | Header carrying the token instead (e.g. `X-Config-Token`). Without it, the token replaces the user and password (both use `Authorization`) |
 | `--label` | `SPRING_CLOUD_CONFIG_LABEL` | *(none)* | Label (branch / tag, `feature/x` accepted); without it, the server default |
 | `--spring-cloud-config-timeout` | `RSBCT_SPRING_CLOUD_CONFIG_TIMEOUT` | `5` | Timeout of each request, in seconds |
 | `--spring-cloud-config-retry-duration` | `RSBCT_SPRING_CLOUD_CONFIG_RETRY_DURATION` | `15` | How long transient errors are retried, in seconds (`0`: no retry) |
@@ -273,7 +273,7 @@ The configuration often holds secrets (passwords, CI tokens):
 - Configuration **values** are never written to the logs, whatever the level (`-vv`, `--show-overrides`): only keys appear, values are replaced by `****`, including in the error messages; the traffic with the Spring Cloud Config server is never dumped. `--show-values` shows them; keep it for a local machine, never in a CI with public logs.
 - The password of a Spring Cloud Config URL (`https://user:password@host`) is always masked in logs, error messages and `--help`.
 - Prefer the `SPRING_CLOUD_CONFIG_PASSWORD` variable to the `--spring-cloud-config-password` option, visible to every user of the machine (`ps`).
-- By default **every** environment variable is available to the templates (in CI: job tokens, etc.). `--env-prefix APP_` restricts them to `APP_*`.
+- By default **every** environment variable is part of the configuration (in CI: job tokens, etc.). `--env-prefix APP_` restricts them to `APP_*`. This is not a protection against an untrusted template: `get_env(name="X")` reads any variable.
 
 The dependencies are checked every day against the [RustSec](https://rustsec.org/) advisory database, and kept up to date by Dependabot (security fixes are proposed immediately). Each release comes with a CycloneDX SBOM (`rsbct-<version>.cdx.json`) listing the crates built into the binary, for your own vulnerability scanners (Trivy, Grype…).
 

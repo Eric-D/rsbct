@@ -26,6 +26,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
 
 use assert_cmd::Command;
 
@@ -175,13 +176,16 @@ fn repository_example() {
     run_dir("examples", &examples, &examples, &["output", "expected"]);
 }
 
-/// Answers one request with a configuration, returns the port
-fn config_server(body: &'static str) -> u16 {
+/// Answers one request with a configuration. Returns the port and the request
+/// line.
+fn config_server(body: &'static str) -> (u16, Receiver<String>) {
+    let (sender, receiver) = channel();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+        let _ = sender.send(lines.next().unwrap().unwrap());
         while !lines.next().unwrap().unwrap().is_empty() {}
         write!(
             stream,
@@ -190,14 +194,14 @@ fn config_server(body: &'static str) -> u16 {
         )
         .unwrap();
     });
-    port
+    (port, receiver)
 }
 
 /// Neither the credentials nor the values are logged, even at the highest
 /// level and in the hexadecimal dumps of the HTTP client
 #[test]
 fn no_secret_in_the_logs() {
-    let port = config_server(
+    let (port, _) = config_server(
         r#"{"propertySources":[{"name":"p","source":{"db.password":"VALUESECRET"}}]}"#,
     );
     let workdir = tempfile::tempdir().unwrap();
@@ -229,6 +233,30 @@ fn no_secret_in_the_logs() {
     let help = run(&["--help"]);
     assert!(help.status.success());
     assert!(!String::from_utf8_lossy(&help.stdout).contains("URLSECRET"));
+}
+
+/// The profiles are sent without the spaces around them
+#[test]
+fn profiles_sent_to_the_config_server() {
+    let (port, request) = config_server(r#"{"propertySources":[]}"#);
+    let workdir = tempfile::tempdir().unwrap();
+    fs::create_dir(workdir.path().join("templates")).unwrap();
+    let output = Command::cargo_bin("rsbct")
+        .unwrap()
+        .current_dir(workdir.path())
+        .env_clear()
+        .env(
+            "SPRING_CLOUD_CONFIG_URI",
+            format!("http://127.0.0.1:{port}"),
+        )
+        .args(["-a", "dev, prod ,"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        request.recv().unwrap(),
+        "GET /application/dev,prod HTTP/1.1"
+    );
 }
 
 macro_rules! cases {
@@ -279,6 +307,7 @@ cases! {
     error_binary_file,
     dry_run,
     default_profile,
+    empty_variables,
     lists_between_sources,
     nested_placeholder_key,
     multi_document_properties,
