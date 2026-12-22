@@ -51,7 +51,6 @@ jobs:
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           echo "status=$status" >> "$GITHUB_OUTPUT"
       - name: Open, update or close the security issue
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           STATUS: ${{ steps.audit.outputs.status }}

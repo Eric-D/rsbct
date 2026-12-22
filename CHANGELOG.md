@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Distribution
+
+- Linux binaries are now static musl builds only (x86_64 and ARM64): they run on every distribution, whatever its glibc version.
+
 ## [1.0.0] - 2026-12-15
 
 First release.
