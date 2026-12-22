@@ -112,9 +112,7 @@ mod tests {
             std::fs::write(path, content).unwrap();
         }
         prepare(tmp.path());
-        let config = crate::template::context::TemplateConfig::new(
-            [("name".to_string(), "app".to_string())].into(),
-        );
+        let config = crate::template::context::TemplateConfig::from_pairs(&[("name", "app")]);
         let output = tmp.path().join("out");
         let result = super::generate(
             &config,

@@ -8,7 +8,6 @@ use std::path::PathBuf;
 
 use log::{debug, info, warn};
 
-use crate::config::Source;
 use crate::template::context::TemplateConfig;
 use crate::template::engine::Generation;
 use crate::template::glob::Patterns;
@@ -74,39 +73,17 @@ pub fn run(options: &Options) -> Result<(), AppError> {
     redact::set_show_values(options.show_values);
 
     debug!("Loading the configuration");
-    let local_files = config::local::load(options)?;
-    let environment = config::env::load(options.env_prefix.as_deref());
-    let remote = config::scc::load(options)?;
+    let mut sources = config::local::load(options)?;
+    sources.push(config::env::load(options.env_prefix.as_deref()));
+    sources.extend(config::scc::load(options)?);
 
-    let (merged, literal_keys) = config::merge(
-        vec![
-            Source {
-                name: "local files",
-                values: local_files,
-                literal: false,
-            },
-            // Environment variable values are never resolved
-            Source {
-                name: "environment",
-                values: environment,
-                literal: true,
-            },
-            Source {
-                name: "Spring Cloud Config",
-                values: remote,
-                literal: false,
-            },
-        ],
-        options.show_overrides,
-    );
-
-    let resolved = config::resolver::resolve(&merged, &literal_keys);
+    let resolved = config::resolver::resolve(config::merge(sources, options.show_overrides));
     for (key, reason) in &resolved.unresolved {
         warn!("Key '{key}' is unresolved ({reason}): error if a template uses it");
     }
     info!("Configuration loaded: {} keys", resolved.values.len());
 
-    let config = TemplateConfig::with_unresolved(resolved.values, resolved.unresolved);
+    let config = TemplateConfig::new(resolved);
     template::engine::generate(
         &config,
         &Generation {

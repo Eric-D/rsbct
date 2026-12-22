@@ -217,6 +217,11 @@ cases! {
     error_binary_file,
     dry_run,
     default_profile,
+    lists_between_sources,
+    nested_placeholder_key,
+    multi_document_properties,
+    yaml_merge_keys,
+    byte_order_mark,
     profile_environment_variables,
     profile_active_profile_only,
 }

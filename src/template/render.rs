@@ -119,7 +119,6 @@ pub(crate) fn render_all(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::values;
 
     /// Renders a set of templates, returns the content of `name`
     fn render_set(
@@ -135,7 +134,7 @@ mod tests {
                 generated: true,
             })
             .collect();
-        render_all(&TemplateConfig::new(values(config)), &templates)
+        render_all(&TemplateConfig::from_pairs(config), &templates)
             .map(|rendered| rendered.into_iter().find(|(n, _)| n == name).unwrap().1)
             .map_err(|e| e.to_string())
     }

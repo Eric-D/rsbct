@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Configuration sources
+
+- A list defined by several sources is replaced as a whole by the last one, as in Spring Boot: `[a, b, c]` then `[x]` gives `[x]`, `[]` gives an empty list. The dotted form `l.1=x` overrides a single item.
+- `hosts[0].name` and `hosts.0.name` are the same key in every source, in the placeholders and in `get_config`: a `.properties` file reliably overrides the list of a YAML file.
+- Placeholders inside the key of a placeholder: `${db.${env:dev}.url}`.
+- `.properties` files with several documents (`#---`), restricted to some profiles with `spring.config.activate.on-profile`.
+- YAML merge keys (`<<: *base`).
+- The byte order mark at the start of a configuration file is ignored.
+- Keys mixing indexes and names (`x.0` and `x.foo`) always give an object.
+
 ### Distribution
 
 - Linux binaries are now static musl builds only (x86_64 and ARM64): they run on every distribution, whatever its glibc version.

@@ -84,8 +84,9 @@ Application `application` (default): no `application-application*` files.
    are read in this order, `.properties` wins. E.g. `application-prod.properties` overrides `application.yml`. A missing file is ignored.
    Multi-document YAML (`---`): documents applied in order; a document with `spring.config.activate.on-profile`
    (value, list or expression with `!`, `&`, `|`, parentheses) is only applied when one of its profiles is active.
-   YAML numbers keep their writing (`1.10` stays `1.10`); `null` and empty lists create no key.
-   `.properties`: Java format (`=`, `:` or space separator, `\` continuation lines, `\uXXXX`, `#` / `!` comments).
+   YAML decimal numbers keep their writing (`1.10` stays `1.10`); `null` creates no key; merge keys (`<<: *base`) supported.
+   `.properties`: Java format (`=`, `:` or space separator, `\` continuation lines, `\uXXXX`, `#` / `!` comments), documents separated by `#---`
+   (same `on-profile` rules).
 2. Environment variables (all of them, or those starting with `--env-prefix`, name as is, e.g. `HOME`).
 3. Spring Cloud Config when `--spring-cloud-config-uri` is set:
    `GET <uri>/<app>/<profiles>[/<label>]` (label `feature/x` sent as `feature(_)x`, without label: the server one).
@@ -94,9 +95,12 @@ Application `application` (default): no `application-application*` files.
    during `--spring-cloud-config-retry-duration` (15 s), timeout per request `--spring-cloud-config-timeout` (5 s).
    Arrays / objects of the response flattened (`a[0]`, `a.b`), `null` ignored.
 
+Lists: `a[0].b` and `a.0.b` are the same key. A list defined by a source (YAML list or `a[0]`) replaces the whole list of
+the previous sources (`[a, b, c]` then `[x]` -> `[x]`, `[]` -> empty). `a.1=x` only overrides the item 1.
+
 Resolution: `${key}` and `${key:default}` are replaced recursively in the values (files and SCC;
 environment variable values are taken as is, but can be referenced: `${HOME}`).
-Nested defaults (`${a:${b}-suffix}`), several placeholders per value, `\${` for a literal `${` (`\\${` in a .properties),
+Nested defaults (`${a:${b}-suffix}`), placeholders in the key (`${db.${env}.url}`), several placeholders per value, `\${` for a literal `${` (`\\${` in a .properties),
 `${` without `}` kept as is. Missing key without default or circular reference: the key is unresolved
 (warning); blocking error (exit code 1, with the cause or the cycle `a -> b -> a`) only if a template
 uses it: value present in a generated file, or read by `get_config`.

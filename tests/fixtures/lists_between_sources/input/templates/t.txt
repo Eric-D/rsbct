@@ -1,0 +1,7 @@
+hosts={{ hosts | json_encode }}
+ports={{ ports | json_encode }}
+origins={{ origins | json_encode }}
+cleared={{ cleared | json_encode }}
+items={{ items | json_encode }}
+codes={{ codes | json_encode }}
+first={{ first }} {{ get_config(value="hosts[0].name") }} {{ get_config(value="hosts.0.name") }}
