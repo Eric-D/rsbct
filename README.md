@@ -224,6 +224,7 @@ Templates use [Tera 2](https://github.com/Keats/tera) (a Jinja2-like syntax). Th
 {{ "1 + 1" | calcul }}                         -> 2
 {{ "7 / 2" | calcul }}                         -> 3.5   (always floats)
 {{ "1g - 512m" | calcul }}                     -> 512m  (byte units, base 1024)
+{{ "1g / 512m" | calcul }}                     -> 2     (ratio of two quantities)
 {{ "floor(1168113664b * 0.75)" | calcul }}     -> 876085248b
 {{ "sqrt(16) + max(1, 3)" | calcul }}          -> 7
 {{ "invalid" | calcul(default=true) }}         -> invalid
@@ -231,7 +232,7 @@ Templates use [Tera 2](https://github.com/Keats/tera) (a Jinja2-like syntax). Th
 ```
 
 - [exmex](https://docs.rs/exmex) engine: `+ - * / ^` and parentheses, `floor round ceil trunc abs sqrt cbrt exp ln log10 log2 signum sin cos tan…`, `min(a, b)` and `max(a, b)` (two arguments), constants `pi` (or `PI`) and `e`. The unary minus comes before the power: `-2^2` is `4`.
-- Units: `b`, `k|kb|kib`, `m|mb|mib`, `g|gb|gib`, `t|tb|tib`; the result is expressed in the smallest unit present.
+- Units: `b`, `k|kb|kib`, `m|mb|mib`, `g|gb|gib`, `t|tb|tib`; the result is expressed in the smallest unit present. A number without unit added to a quantity counts as bytes. The ratio of two quantities is a number; multiplying two quantities, dividing a number by a quantity or applying `^`, `sqrt`, `ln`… to a quantity is an error.
 - Not supported (error, or the `default` value): `%`, comparisons, `&& || !`, `if(...)`, scientific notation (`1.5e3`), `min` / `max` with more than two arguments. An infinite result (`1 / 0`) is an error.
 
 **`sha256`**: hexadecimal SHA-256 digest, `{{ "secret" | sha256 }}` or `{{ sha256(value="secret") }}`.

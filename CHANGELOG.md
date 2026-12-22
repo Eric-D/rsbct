@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An unresolved `${...}` value is a blocking error even when a filter transforms it (`b64_encode`, `sha256`, `urlencode`, `slugify`, `calcul`, `length`, `truncate`…), for instance in a Kubernetes `Secret`.
 - `../` accepted in the `include` paths, inside the templates folder; the `include` tags of `raw` blocks and comments are left as is.
+- `calcul` takes the units into account: the ratio of two quantities is a number (`1g / 512m` gives `2`), an operation without meaning (`1g * 1g`) is an error, and `.5g` is accepted.
 - Circular includes are reported with their chain, and a valid template is no longer listed as invalid because of an error in another one.
 
 ### Generation
