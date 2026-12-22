@@ -1,7 +1,7 @@
 //! Spring Cloud Config client: one synchronous HTTP request
 //! `GET <uri>/<application>/<profiles>[/<label>]`, with retry.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,6 +13,7 @@ use serde_json::Value;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig};
 
+use super::Source;
 use crate::Options;
 use crate::error::SccError;
 use crate::redact::{url_without_password, userinfo};
@@ -25,7 +26,7 @@ const RETRY_MAX_WAIT: Duration = Duration::from_secs(4);
 #[serde(rename_all = "camelCase")]
 struct PropertySource {
     name: String,
-    source: HashMap<String, Value>,
+    source: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -111,46 +112,52 @@ fn config_url(base: &str, application: &str, profiles: &str, label: Option<&str>
 
 /// Flattened response values: objects as `a.b`, arrays as `a[0]`, `null`
 /// ignored
-fn flatten_value(key: String, value: Value, into: &mut Vec<(String, String)>) {
+fn flatten_value(
+    key: String,
+    value: Value,
+    into: &mut Vec<(String, String)>,
+    empty_lists: &mut Vec<String>,
+) {
     match value {
         Value::Null => trace!("{key}: null, ignored"),
         Value::Bool(b) => into.push((key, b.to_string())),
         Value::Number(n) => into.push((key, n.to_string())),
         Value::String(s) => into.push((key, s)),
+        Value::Array(items) if items.is_empty() => empty_lists.push(key),
         Value::Array(items) => {
             for (index, item) in items.into_iter().enumerate() {
-                flatten_value(format!("{key}[{index}]"), item, into);
+                flatten_value(format!("{key}[{index}]"), item, into, empty_lists);
             }
         }
         Value::Object(map) => {
             for (sub, item) in map {
-                flatten_value(format!("{key}.{sub}"), item, into);
+                flatten_value(format!("{key}.{sub}"), item, into, empty_lists);
             }
         }
     }
 }
 
-/// Merges the property sources: the first one of the list has the highest
+/// Sources to merge: the first property source of the server has the highest
 /// priority (Spring convention)
-fn merge_property_sources(
-    sources: Vec<PropertySource>,
-    show_overrides: bool,
-) -> HashMap<String, String> {
-    let mut config = HashMap::new();
-    for source in sources.into_iter().rev() {
-        debug!("{}: {} keys", source.name, source.source.len());
-        let mut values = Vec::new();
-        for (key, value) in source.source {
-            flatten_value(key, value, &mut values);
-        }
-        super::merge_into(
-            &mut config,
-            values.into_iter().collect(),
-            &source.name,
-            show_overrides,
-        );
-    }
-    config
+fn to_sources(property_sources: Vec<PropertySource>) -> Vec<Source> {
+    property_sources
+        .into_iter()
+        .rev()
+        .map(|property_source| {
+            debug!(
+                "{}: {} keys",
+                property_source.name,
+                property_source.source.len()
+            );
+            let mut values = Vec::new();
+            let mut empty_lists = Vec::new();
+            for (key, value) in property_source.source {
+                flatten_value(key, value, &mut values, &mut empty_lists);
+            }
+            let name = format!("Spring Cloud Config {}", property_source.name);
+            Source::new(name, values).with_empty_lists(empty_lists)
+        })
+        .collect()
 }
 
 /// Transient error: to retry
@@ -239,11 +246,11 @@ fn fetch(scc: &SccOptions, url: &str) -> Result<Environment, SccError> {
         })
 }
 
-pub(crate) fn load(options: &Options) -> Result<HashMap<String, String>, SccError> {
+pub(crate) fn load(options: &Options) -> Result<Vec<Source>, SccError> {
     let scc = &options.scc;
     let Some(base_url) = &scc.uri else {
         debug!("No Spring Cloud Config server (--spring-cloud-config-uri)");
-        return Ok(HashMap::new());
+        return Ok(Vec::new());
     };
     let url = config_url(
         base_url,
@@ -264,19 +271,21 @@ pub(crate) fn load(options: &Options) -> Result<HashMap<String, String>, SccErro
         environment.version.as_deref().unwrap_or("-"),
         environment.property_sources.len()
     );
-    Ok(merge_property_sources(
-        environment.property_sources,
-        options.show_overrides,
-    ))
+    Ok(to_sources(environment.property_sources))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{Values, merge};
     use crate::test_util::values;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
+
+    fn merged(property_sources: Vec<PropertySource>) -> Values {
+        merge(to_sources(property_sources), false).values
+    }
 
     #[test]
     fn url_building() {
@@ -322,19 +331,16 @@ mod tests {
         let Value::Object(map) = source else {
             unreachable!()
         };
-        let merged = merge_property_sources(
-            vec![PropertySource {
-                name: "test".to_string(),
-                source: map.into_iter().collect(),
-            }],
-            false,
-        );
+        let merged = merged(vec![PropertySource {
+            name: "test".to_string(),
+            source: map.into_iter().collect(),
+        }]);
         let expected = values(&[
             ("s", "v"),
             ("n", "1.5"),
             ("b", "true"),
-            ("list[0]", "a"),
-            ("list[1].k", "x"),
+            ("list.0", "a"),
+            ("list.1.k", "x"),
             ("obj.a.b", "2"),
         ]);
         assert_eq!(merged, expected);
@@ -344,10 +350,9 @@ mod tests {
     fn first_source_wins() {
         let source = |name: &str, value: &str| PropertySource {
             name: name.to_string(),
-            source: HashMap::from([("k".to_string(), Value::String(value.to_string()))]),
+            source: BTreeMap::from([("k".to_string(), Value::String(value.to_string()))]),
         };
-        let merged =
-            merge_property_sources(vec![source("prod", "p"), source("default", "d")], false);
+        let merged = merged(vec![source("prod", "p"), source("default", "d")]);
         assert_eq!(merged["k"], "p");
     }
 
@@ -402,7 +407,7 @@ mod tests {
         scc.username = Some("user".to_string());
         scc.password = Some("secret".to_string());
         let env = fetch(&scc, &format!("{url}/app/dev")).unwrap();
-        let merged = merge_property_sources(env.property_sources, false);
+        let merged = merged(env.property_sources);
         assert_eq!(merged["url"], "dev");
         assert_eq!(merged["port"], "8080");
         assert_eq!(merged["name"], "app");

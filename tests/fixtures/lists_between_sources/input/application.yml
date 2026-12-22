@@ -1,0 +1,10 @@
+hosts:
+  - name: base0
+    tags: [a, b]
+  - name: base1
+ports: [1, 2, 3]
+origins: a,b
+cleared: [x]
+items: [i0, i1, i2]
+codes:
+  404: NotFound

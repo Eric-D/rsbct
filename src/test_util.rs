@@ -1,9 +1,9 @@
 //! Helpers shared by the unit tests
 
-use std::collections::HashMap;
+use crate::config::Values;
 
 /// Configuration from `(key, value)` pairs
-pub(crate) fn values(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+pub(crate) fn values(pairs: &[(&str, &str)]) -> Values {
     pairs
         .iter()
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

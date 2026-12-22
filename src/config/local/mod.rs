@@ -1,89 +1,108 @@
 //! Local `application*` files (`.yml`, `.yaml`, `.properties`), read in the
 //! Spring Cloud Config order
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::fs;
+use std::io::ErrorKind;
 
-use log::{debug, info};
+use log::{debug, info, trace};
+use yaml_rust2::ScanError;
 
+use super::Source;
 use crate::Options;
 use crate::error::ConfigError;
+use crate::redact::shown;
 
-pub(crate) mod properties;
-pub(crate) mod yaml;
-
-use properties::PropertiesParser;
-use yaml::YamlParser;
+mod profiles;
+mod properties;
+mod yaml;
 
 const FILE_PREFIX: &str = "application";
 
-/// Parser of one configuration file format
-pub(crate) trait FileParser {
-    /// Flattened keys and values of the file, in order
-    fn parse_file(&self, file: &Path) -> Result<Vec<(String, String)>, ConfigError>;
-    /// Extensions read for each file name, in this order
-    fn extensions(&self) -> &'static [&'static str];
+/// A file contains one or several documents, applied in order
+#[derive(Debug, Default)]
+struct Document {
+    /// Flattened keys and values, in order (the last one wins)
+    values: Vec<(String, String)>,
+    empty_lists: Vec<String>,
 }
 
-/// Merged local files. For a given name, `.yml` then `.yaml` then
-/// `.properties` are read: the `.properties` wins, as in Spring Boot.
-pub(crate) fn load(options: &Options) -> Result<HashMap<String, String>, ConfigError> {
-    let parsers: [&dyn FileParser; 2] = [&YamlParser::new(options.profiles()), &PropertiesParser];
-    let names = file_names(&options.spring_application_name, &options.profiles());
-    let config = load_files(
-        &names,
-        &parsers,
-        &options.config_dir,
-        options.show_overrides,
-    )?;
-    Ok(config)
-}
+/// Parser of a file format: (content, file name for the warnings)
+type Parser = fn(&str, &str) -> Result<Vec<Document>, ScanError>;
 
-/// Loads the files in the order of `names` (the last one wins). For a given
-/// name, the parsers (and their extensions) are applied in the given order.
-fn load_files(
-    names: &[String],
-    parsers: &[&dyn FileParser],
-    base_dir: &Path,
-    show_overrides: bool,
-) -> Result<HashMap<String, String>, ConfigError> {
-    let mut config = HashMap::new();
+/// Extensions read for a given name, in this order: the `.properties` wins,
+/// as in Spring Boot
+const FORMATS: [(&str, Parser); 3] = [
+    ("yml", yaml::parse),
+    ("yaml", yaml::parse),
+    ("properties", properties::parse),
+];
+
+/// Documents of the local files that apply to the active profiles, from the
+/// lowest to the highest priority
+pub(crate) fn load(options: &Options) -> Result<Vec<Source>, ConfigError> {
+    let profiles = options.profiles();
+    let names = file_names(&options.spring_application_name, &profiles);
+    let mut sources = Vec::new();
     let mut found = Vec::new();
 
-    for name in names {
-        for parser in parsers {
-            for extension in parser.extensions() {
-                let file_name = format!("{name}.{extension}");
-                match parser.parse_file(&base_dir.join(&file_name)) {
-                    Ok(values) => {
-                        debug!("{file_name}: {} keys", values.len());
-                        super::merge_into(
-                            &mut config,
-                            values.into_iter().collect(),
-                            &file_name,
-                            show_overrides,
-                        );
-                        found.push(file_name);
-                    }
-                    // A missing file is expected, any other error (permissions,
-                    // YAML syntax...) stops the program
-                    Err(e) if e.is_not_found() => debug!("{file_name}: not found"),
-                    Err(e) => return Err(e),
+    for name in &names {
+        for (extension, parse) in FORMATS {
+            let file_name = format!("{name}.{extension}");
+            let path = options.config_dir.join(&file_name);
+            let content = match fs::read_to_string(&path) {
+                Ok(content) => content,
+                // A missing file is expected, any other error (permissions,
+                // YAML syntax...) stops the program
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    debug!("{file_name}: not found");
+                    continue;
                 }
+                Err(source) => return Err(ConfigError::Read { path, source }),
+            };
+            // Byte order mark written by some Windows editors
+            let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
+            let documents = match parse(content, &file_name) {
+                Ok(documents) => documents,
+                Err(source) => return Err(ConfigError::Yaml { path, source }),
+            };
+            for (index, document) in documents.into_iter().enumerate() {
+                let active = profiles::is_active(&document.values, &profiles).map_err(|e| {
+                    ConfigError::ProfileExpression {
+                        path: path.clone(),
+                        expression: e.expression,
+                        reason: e.reason,
+                    }
+                })?;
+                let number = index + 1;
+                if !active {
+                    debug!("{file_name}: document {number} skipped, its profiles are not active");
+                    continue;
+                }
+                debug!(
+                    "{file_name}: document {number}, {} keys",
+                    document.values.len()
+                );
+                for (key, value) in &document.values {
+                    trace!("  {key} = {}", shown(value));
+                }
+                sources.push(
+                    Source::new(&file_name, document.values).with_empty_lists(document.empty_lists),
+                );
             }
+            found.push(file_name);
         }
     }
 
     if found.is_empty() {
         info!(
             "Local files: none found in {} ({})",
-            base_dir.display(),
+            options.config_dir.display(),
             names.join(", ")
         );
     } else {
         info!("Local files: {}", found.join(", "));
     }
-    Ok(config)
+    Ok(sources)
 }
 
 /// Increasing priority (the last one wins), as in Spring Cloud Config:
@@ -108,61 +127,18 @@ fn file_names(application: &str, profiles: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::file_names;
 
-    fn profiles(list: &[&str]) -> Vec<String> {
-        list.iter().map(|p| (*p).to_string()).collect()
-    }
-
-    #[test]
-    fn missing_file_is_ignored_but_not_an_invalid_yaml() {
-        let parser = YamlParser::new(vec![]);
-        let missing = parser
-            .parse_file(Path::new("file_that_does_not_exist.yml"))
-            .unwrap_err();
-        assert!(missing.is_not_found());
-
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("application.yml");
-        std::fs::write(&path, "a: [\n").unwrap();
-        let invalid = parser.parse_file(&path).unwrap_err();
-        assert!(!invalid.is_not_found());
-        assert!(matches!(invalid, ConfigError::Yaml { .. }));
-    }
-
-    #[test]
-    fn file_priority() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        // The profile file wins over the base file, whatever the format
-        std::fs::write(
-            dir.join("application.yml"),
-            "a: base_yml\nb: base_yml\nc: base_yml\n",
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join("application-prod.properties"),
-            "a=prod_properties\n",
-        )
-        .unwrap();
-        // For a given name, the .properties wins over the .yml
-        std::fs::write(dir.join("application.properties"), "b=base_properties\n").unwrap();
-
-        let yaml = YamlParser::new(vec![]);
-        let parsers: [&dyn FileParser; 2] = [&yaml, &PropertiesParser];
-        let names = file_names("app", &profiles(&["prod"]));
-        let config = load_files(&names, &parsers, dir, false).unwrap();
-
-        assert_eq!(config["a"], "prod_properties");
-        assert_eq!(config["b"], "base_properties");
-        assert_eq!(config["c"], "base_yml");
+    fn names(application: &str, profiles: &[&str]) -> Vec<String> {
+        let profiles: Vec<String> = profiles.iter().map(|p| (*p).to_string()).collect();
+        file_names(application, &profiles)
     }
 
     #[test]
     fn file_order_as_spring_cloud_config() {
         assert_eq!(
-            file_names("app", &profiles(&["a", "b"])),
-            vec![
+            names("app", &["a", "b"]),
+            [
                 "application",
                 "application-app",
                 "application-a",
@@ -176,8 +152,8 @@ mod tests {
     #[test]
     fn default_application_without_duplicate() {
         assert_eq!(
-            file_names("application", &profiles(&["default"])),
-            vec!["application", "application-default"]
+            names("application", &["default"]),
+            ["application", "application-default"]
         );
     }
 }

@@ -1,20 +1,23 @@
 //! Resolution of the `${key}` / `${key:default}` placeholders in the
 //! configuration values, as in Spring: nested defaults (`${a:${b}-x}`),
-//! several placeholders per value, `\${` for a literal `${`.
+//! nested keys (`${db.${env}.url}`), several placeholders per value, `\${` for a literal `${`.
 //!
 //! A missing key without default or a circular reference does not fail the
 //! resolution: the key is marked unresolved, and the error is only raised
 //! when a template uses its value.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+
+use super::{Merged, Values, canonical_key};
 
 /// Part of a value: text or placeholder
 #[derive(Debug, Clone, PartialEq)]
 enum Segment {
     Text(String),
     Placeholder {
-        key: String,
+        /// May contain placeholders (`${db.${env}.url}`)
+        key: Vec<Segment>,
         default: Option<Vec<Segment>>,
     },
 }
@@ -45,8 +48,9 @@ impl fmt::Display for Unresolved {
 /// Result of the resolution: the resolved values and the keys in error
 #[derive(Debug, Default)]
 pub(crate) struct Resolved {
-    pub(crate) values: HashMap<String, String>,
+    pub(crate) values: Values,
     pub(crate) unresolved: BTreeMap<String, Unresolved>,
+    pub(crate) empty_lists: BTreeSet<String>,
 }
 
 /// Splits a value into text and placeholders. A `${` without closing `}`
@@ -66,20 +70,18 @@ fn parse(value: &str) -> Vec<Segment> {
         }
         text.push_str(&rest[..position]);
         let body_start = position + 2;
-        if let Some(length) = closing_brace(&rest[body_start..]) {
+        if let Some(length) = find_at_top_level(&rest[body_start..], '}') {
             if !text.is_empty() {
                 segments.push(Segment::Text(std::mem::take(&mut text)));
             }
             let body = &rest[body_start..body_start + length];
-            segments.push(match body.split_once(':') {
-                Some((key, default)) => Segment::Placeholder {
-                    key: key.to_string(),
-                    default: Some(parse(default)),
-                },
-                None => Segment::Placeholder {
-                    key: body.to_string(),
-                    default: None,
-                },
+            let (key, default) = match find_at_top_level(body, ':') {
+                Some(colon) => (&body[..colon], Some(&body[colon + 1..])),
+                None => (body, None),
+            };
+            segments.push(Segment::Placeholder {
+                key: parse(key),
+                default: default.map(parse),
             });
             rest = &rest[body_start + length + 1..];
         } else {
@@ -95,15 +97,16 @@ fn parse(value: &str) -> Vec<Segment> {
     segments
 }
 
-/// Length of a placeholder body up to its closing `}`, taking nested braces
-/// into account (`${a:${b}}`, `${a:{x}}`)
-fn closing_brace(body: &str) -> Option<usize> {
+/// Position of the first `wanted` character outside nested braces: end of a
+/// placeholder (`${a:${b}}`, `${a:{x}}`) or start of its default value
+/// (`${a.${b:c}.d:default}`)
+fn find_at_top_level(text: &str, wanted: char) -> Option<usize> {
     let mut depth = 0usize;
-    for (index, c) in body.char_indices() {
+    for (index, c) in text.char_indices() {
         match c {
+            _ if c == wanted && depth == 0 => return Some(index),
             '{' => depth += 1,
-            '}' if depth == 0 => return Some(index),
-            '}' => depth -= 1,
+            '}' => depth = depth.saturating_sub(1),
             _ => {}
         }
     }
@@ -111,13 +114,14 @@ fn closing_brace(body: &str) -> Option<usize> {
 }
 
 struct Resolver<'a> {
-    raw: &'a HashMap<String, String>,
-    literal: &'a HashSet<String>,
+    raw: &'a Values,
+    literal: &'a BTreeSet<String>,
     done: HashMap<String, Result<String, Unresolved>>,
     stack: Vec<String>,
 }
 
 impl Resolver<'_> {
+    /// `None` when the key does not exist
     fn resolve_key(&mut self, key: &str) -> Option<Result<String, Unresolved>> {
         if let Some(result) = self.done.get(key) {
             return Some(result.clone());
@@ -144,33 +148,32 @@ impl Resolver<'_> {
         for segment in segments {
             match segment {
                 Segment::Text(text) => output.push_str(text),
-                Segment::Placeholder { key, default } => match self.resolve_key(key) {
-                    Some(value) => output.push_str(&value?),
-                    None => match default {
-                        Some(default) => output.push_str(&self.render(default)?),
-                        None => return Err(Unresolved::Missing(key.clone())),
-                    },
-                },
+                Segment::Placeholder { key, default } => {
+                    let key = self.render(key)?;
+                    match (self.resolve_key(&canonical_key(&key)), default) {
+                        (Some(value), _) => output.push_str(&value?),
+                        (None, Some(default)) => output.push_str(&self.render(default)?),
+                        (None, None) => return Err(Unresolved::Missing(key)),
+                    }
+                }
             }
         }
         Ok(output)
     }
 }
 
-/// Resolves every key. The `literal` keys (environment variables) keep their
+/// Resolves every key. The literal keys (environment variables) keep their
 /// value as is but can still be referenced by the other keys.
-pub(crate) fn resolve(raw: &HashMap<String, String>, literal: &HashSet<String>) -> Resolved {
+pub(crate) fn resolve(merged: Merged) -> Resolved {
     let mut resolver = Resolver {
-        raw,
-        literal,
+        raw: &merged.values,
+        literal: &merged.literal_keys,
         done: HashMap::new(),
         stack: Vec::new(),
     };
     let mut resolved = Resolved::default();
-    // Sorted order: a cycle is always shown from the same key
-    let mut keys: Vec<&String> = raw.keys().collect();
-    keys.sort();
-    for key in keys {
+    // Sorted keys: a cycle is always shown from the same key
+    for key in merged.values.keys() {
         match resolver.resolve_key(key) {
             Some(Ok(value)) => {
                 resolved.values.insert(key.clone(), value);
@@ -181,6 +184,7 @@ pub(crate) fn resolve(raw: &HashMap<String, String>, literal: &HashSet<String>) 
             None => {}
         }
     }
+    resolved.empty_lists = merged.empty_lists;
     resolved
 }
 
@@ -190,7 +194,10 @@ mod tests {
     use crate::test_util::values;
 
     fn run(pairs: &[(&str, &str)]) -> Resolved {
-        resolve(&values(pairs), &HashSet::new())
+        resolve(Merged {
+            values: values(pairs),
+            ..Merged::default()
+        })
     }
 
     fn value(resolved: &Resolved, key: &str) -> String {
@@ -206,16 +213,15 @@ mod tests {
 
     #[test]
     fn many_placeholders_per_value_without_limit() {
-        let mut pairs: Vec<(String, String)> = (0..150)
+        let mut raw: Values = (0..150)
             .map(|i| (format!("k{i}"), format!("{i}")))
             .collect();
-        let all: String = (0..150)
-            .map(|i| format!("${{k{i}}}"))
-            .collect::<Vec<_>>()
-            .concat();
-        pairs.push(("all".to_string(), all));
-        let raw: HashMap<String, String> = pairs.into_iter().collect();
-        let r = resolve(&raw, &HashSet::new());
+        let all: Vec<String> = (0..150).map(|i| format!("${{k{i}}}")).collect();
+        raw.insert("all".to_string(), all.concat());
+        let r = resolve(Merged {
+            values: raw,
+            ..Merged::default()
+        });
         let expected: String = (0..150).map(|i| i.to_string()).collect();
         assert_eq!(r.values["all"], expected);
     }
@@ -237,6 +243,29 @@ mod tests {
         assert_eq!(value(&r, "double"), "B");
         assert_eq!(value(&r, "braces"), "{json}");
         assert_eq!(value(&r, "colons"), "http://h:80");
+    }
+
+    #[test]
+    fn placeholders_in_the_key() {
+        let r = run(&[
+            ("env", "prod"),
+            ("db.prod.url", "P"),
+            ("db.dev.url", "D"),
+            ("hosts.0.name", "h0"),
+            ("key", "${db.${env}.url}"),
+            ("default_in_key", "${db.${missing:dev}.url}"),
+            ("both", "${db.${missing:other}.url:${env}!}"),
+            ("index", "${hosts[0].name}"),
+            ("error", "${db.${missing}.url:x}"),
+        ]);
+        assert_eq!(value(&r, "key"), "P");
+        assert_eq!(value(&r, "default_in_key"), "D");
+        assert_eq!(value(&r, "both"), "prod!");
+        assert_eq!(value(&r, "index"), "h0");
+        assert_eq!(
+            r.unresolved["error"],
+            Unresolved::Missing("missing".to_string())
+        );
     }
 
     #[test]
@@ -291,8 +320,11 @@ mod tests {
             ("HOME", "/home/x"),
             ("dir", "${HOME}/app"),
         ]);
-        let literal: HashSet<String> = ["PS1".to_string(), "HOME".to_string()].into();
-        let r = resolve(&raw, &literal);
+        let r = resolve(Merged {
+            values: raw,
+            literal_keys: ["PS1".to_string(), "HOME".to_string()].into(),
+            ..Merged::default()
+        });
         assert_eq!(r.values["PS1"], "${debian_chroot:+($debian_chroot)}");
         assert_eq!(r.values["dir"], "/home/x/app");
         assert!(r.unresolved.is_empty());

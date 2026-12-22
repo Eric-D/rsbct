@@ -1,0 +1,7 @@
+hosts=[{"name":"prod0"}]
+ports=["9"]
+origins=["z"]
+cleared=[]
+items=["i0","prod1","i2"]
+codes=["NotFound","Error"]
+first=prod0 prod0 prod0

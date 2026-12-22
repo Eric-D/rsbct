@@ -45,14 +45,6 @@ pub enum ConfigError {
     },
 }
 
-impl ConfigError {
-    /// A missing file is expected (not every profile has a file)
-    #[must_use]
-    pub fn is_not_found(&self) -> bool {
-        matches!(self, Self::Read { source, .. } if source.kind() == std::io::ErrorKind::NotFound)
-    }
-}
-
 /// Fetching the configuration from the Spring Cloud Config server
 #[derive(Debug, Error)]
 pub enum SccError {
@@ -230,16 +222,6 @@ mod tests {
         assert!(status(404).contains("the profile and the label"));
         assert!(status(500).contains("HTTP 500"));
         assert!(status(404).starts_with("http://scc/app/prod: "));
-    }
-
-    #[test]
-    fn missing_file_is_recognized() {
-        let read = |kind| ConfigError::Read {
-            path: PathBuf::from("application.yml"),
-            source: std::io::Error::from(kind),
-        };
-        assert!(read(std::io::ErrorKind::NotFound).is_not_found());
-        assert!(!read(std::io::ErrorKind::PermissionDenied).is_not_found());
     }
 
     #[test]

@@ -1,0 +1,6 @@
+defaults: &defaults
+  port: 80
+  host: localhost
+api:
+  <<: *defaults
+  host: api

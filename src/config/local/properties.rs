@@ -1,35 +1,12 @@
 //! Java / Spring Boot `.properties` parser: `#` and `!` comments, `=`, `:`
 //! or whitespace separators, line continuation with `\`, `\t`, `\n`, `\r`,
-//! `\f`, `\uXXXX` and `\<char>` escapes.
+//! `\f`, `\uXXXX` and `\<char>` escapes. A file may contain several documents
+//! separated by `#---` or `!---`.
 
-use std::fs;
-use std::path::Path;
+use log::warn;
+use yaml_rust2::ScanError;
 
-use log::{trace, warn};
-
-use super::FileParser;
-use crate::error::ConfigError;
-use crate::redact::shown;
-
-pub(crate) struct PropertiesParser;
-
-impl FileParser for PropertiesParser {
-    fn parse_file(&self, file: &Path) -> Result<Vec<(String, String)>, ConfigError> {
-        let content = fs::read_to_string(file).map_err(|source| ConfigError::Read {
-            path: file.to_path_buf(),
-            source,
-        })?;
-        let values = parse(&content, &file.display().to_string());
-        for (key, value) in &values {
-            trace!("  {key} = {}", shown(value));
-        }
-        Ok(values)
-    }
-
-    fn extensions(&self) -> &'static [&'static str] {
-        &["properties"]
-    }
-}
+use super::Document;
 
 fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\x0c')
@@ -40,14 +17,36 @@ fn continues(line: &str) -> bool {
     line.chars().rev().take_while(|&c| c == '\\').count() % 2 == 1
 }
 
-/// Key / value pairs of the file, in order (the last one wins)
-fn parse(content: &str, file: &str) -> Vec<(String, String)> {
-    let mut values = Vec::new();
-    let mut lines = content.lines().enumerate();
+/// `#---` or `!---` line, as in Spring Boot: exactly three hyphens, no
+/// indentation, and no comment with the same prefix just before or after
+fn is_separator(lines: &[&str], index: usize) -> bool {
+    let line = lines[index].trim_end();
+    let Some(prefix) = line.strip_suffix("---").filter(|p| matches!(*p, "#" | "!")) else {
+        return false;
+    };
+    let is_comment = |i: Option<usize>| {
+        i.and_then(|i| lines.get(i))
+            .is_some_and(|l| l.starts_with(prefix))
+    };
+    !is_comment(index.checked_sub(1)) && !is_comment(Some(index + 1))
+}
 
-    while let Some((index, line)) = lines.next() {
-        let line = line.trim_start_matches(is_blank);
-        if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+/// Documents of the file, with their key / value pairs in order
+#[allow(clippy::unnecessary_wraps)] // same signature as the YAML parser
+pub(crate) fn parse(content: &str, file: &str) -> Result<Vec<Document>, ScanError> {
+    let mut documents = vec![Document::default()];
+    let lines: Vec<&str> = content.lines().collect();
+    let mut next = 0;
+
+    while next < lines.len() {
+        let index = next;
+        next += 1;
+        if is_separator(&lines, index) {
+            documents.push(Document::default());
+            continue;
+        }
+        let line = lines[index].trim_start_matches(is_blank);
+        if line.is_empty() || line.starts_with(['#', '!']) {
             continue;
         }
         // Logical line: physical lines joined, without the final `\` nor the
@@ -55,22 +54,24 @@ fn parse(content: &str, file: &str) -> Vec<(String, String)> {
         let mut logical = line.to_string();
         while continues(&logical) {
             logical.pop();
-            match lines.next() {
-                Some((_, next)) => logical.push_str(next.trim_start_matches(is_blank)),
-                None => break,
-            }
+            let Some(following) = lines.get(next) else {
+                break;
+            };
+            logical.push_str(following.trim_start_matches(is_blank));
+            next += 1;
         }
+        let number = index + 1;
         let (key, value, separator) = split_key_value(&logical);
-        let key = unescape(key, file, index + 1);
+        let key = unescape(key, file, number);
         if !separator {
-            warn!(
-                "{file}:{}: no '=' or ':' separator, key '{key}' has an empty value",
-                index + 1
-            );
+            warn!("{file}:{number}: no '=' or ':' separator, key '{key}' has an empty value");
         }
-        values.push((key, unescape(value, file, index + 1)));
+        let value = unescape(value, file, number);
+        if let Some(document) = documents.last_mut() {
+            document.values.push((key, value));
+        }
     }
-    values
+    Ok(documents)
 }
 
 /// Splits a logical line into (key, value, separator found). The key ends at
@@ -136,8 +137,13 @@ fn unescape(text: &str, file: &str, line: usize) -> String {
 mod tests {
     use super::*;
 
+    fn documents(content: &str) -> Vec<Vec<(String, String)>> {
+        let documents = parse(content, "test.properties").unwrap();
+        documents.into_iter().map(|d| d.values).collect()
+    }
+
     fn parsed(content: &str) -> Vec<(String, String)> {
-        parse(content, "test.properties")
+        documents(content).concat()
     }
 
     fn pair(key: &str, value: &str) -> (String, String) {
@@ -216,5 +222,23 @@ mod tests {
             parsed("a=1\r\nb=2\\\r\n  3\r\n"),
             vec![pair("a", "1"), pair("b", "23")]
         );
+    }
+
+    #[test]
+    fn several_documents() {
+        assert_eq!(
+            documents("a=1\n#---\na=2\n!---  \na=3"),
+            [[pair("a", "1")], [pair("a", "2")], [pair("a", "3")]]
+        );
+        // Comments, not separators
+        for content in [
+            "a=1\n #---\na=2",
+            "a=1\n#----\na=2",
+            "a=1\n#--\na=2",
+            "a=1\n# title\n#---\na=2",
+            "a=1\n#---\n# title\na=2",
+        ] {
+            assert_eq!(documents(content).len(), 1, "{content}");
+        }
     }
 }

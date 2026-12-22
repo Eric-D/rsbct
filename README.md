@@ -81,10 +81,20 @@ Every file of `templates/` is rendered to the same relative path in `output/`. A
 Sources are merged in this order, the last one wins:
 
 1. **Local files** of `--config-dir` (default: current folder), from the lowest to the highest priority, as Spring Cloud Config does: `application`, `application-<app>`, then for each active profile (the last one wins) `application-<profile>` and `application-<app>-<profile>`, where `<app>` is `--spring-application-name` (with the default name `application`, only `application` and `application-<profile>`). For a given name, `.yml`, `.yaml` then `.properties` are read in this order (`.properties` wins, as in Spring Boot). Missing files are ignored.
-   - YAML files may contain several documents separated by `---`, applied in order. A document with `spring.config.activate.on-profile` (a value, a list or an expression with `!`, `&`, `|` and parentheses) only applies when one of its profiles is active. Numbers keep their original writing (`1.10` stays `1.10`).
-   - `.properties` files follow the Java format: `#` / `!` comments, `=`, `:` or space separator, `\` line continuation, `\t` `\n` `\uXXXX` escapes.
+   - YAML files may contain several documents separated by `---`, applied in order. A document with `spring.config.activate.on-profile` (a value, a list or an expression with `!`, `&`, `|` and parentheses) only applies when one of its profiles is active. Decimal numbers keep their original writing (`1.10` stays `1.10`). Merge keys (`<<: *base`) are supported.
+   - `.properties` files follow the Java format: `#` / `!` comments, `=`, `:` or space separator, `\` line continuation, `\t` `\n` `\uXXXX` escapes. `#---` (or `!---`) separates documents, with the same `on-profile` rules as in YAML.
 2. **Environment variables**, all of them or only those starting with `--env-prefix` (the name is kept: `APP_URL` stays `{{ APP_URL }}`).
 3. **Spring Cloud Config**, when `--spring-cloud-config-uri` is set: `GET <uri>/<app>/<profiles>[/<label>]`, with Basic auth and/or a token. Arrays and objects of the response are flattened (`a[0]`, `a.b`), `null` values are ignored. Transient errors (connection, timeout, HTTP 5xx / 408 / 429) are retried.
+
+### Lists
+
+`hosts[0].name` and `hosts.0.name` are the same key. When several sources define the same list, the last one **replaces the whole list**, as in Spring Boot:
+
+| `application.yml` | `application-prod` | Result |
+| :--- | :--- | :--- |
+| `l: [a, b, c]` | `l: [x]` or `l[0]=x` | `[x]` |
+| `l: [a, b, c]` | `l: []` | `[]` |
+| `l: [a, b, c]` | `l.1=x` | `[a, x, c]`: the dotted form only overrides one item |
 
 ### Placeholders `${...}`
 
@@ -95,9 +105,11 @@ url=http://${host:localhost}:${port:8080}/${app.name}
 heap=${missing:${default.heap}-suffix}
 doc=\\${not.a.placeholder}
 data.dir=${HOME}/data
+db.url=${db.${env:dev}.url}
 ```
 
 - The default value comes after `:` and may itself contain placeholders (`heap`).
+- The key may contain placeholders too (`db.url` reads `db.dev.url` when `env` is not set).
 - `\${` gives a literal `${` (`doc` is `${not.a.placeholder}`). In a `.properties` file `\` is itself an escape character: write `\\${` (in YAML, unquoted or single-quoted: `\${`).
 - Environment variables can be referenced (`data.dir`), but their own values are taken as is (a variable containing `${...}`, such as `PS1`, is left untouched).
 - A missing key without default, or a circular reference, makes the key **unresolved**: a warning if no template uses it, a **blocking error** if its value ends up in a generated file or is read by `get_config`. Limit: an unresolved value only tested in a condition (`{% if x == "a" %}`) without being written is not detected.
