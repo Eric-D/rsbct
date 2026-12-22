@@ -1,6 +1,7 @@
 //! Configuration seen by the templates: the context (nested objects) and the
 //! `get_config` filter / function (flat keys)
 
+use std::fmt::Display;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -10,12 +11,28 @@ use super::tree::to_tree;
 use crate::config::resolver::{Resolved, Unresolved};
 use crate::config::{Values, canonical_key};
 
-/// Marker replacing, in the template context, the value of an unresolved
-/// key: `\u{E000}<index>\u{E001}`. Private use Unicode characters, unchanged
-/// by `upper`, `lower`, `json_encode`... A rendered file containing it used
-/// the key: the rendering fails.
-const MARK_START: char = '\u{E000}';
-const MARK_END: char = '\u{E001}';
+/// Marker replacing, in the template context, the value of an unresolved key:
+/// start, index in hexadecimal, end. It is made of Unicode noncharacters,
+/// absent from any text and unchanged by `upper`, `lower`, `json_encode`...: a
+/// rendered file containing one of them used an unresolved key.
+const MARK_START: char = '\u{FDE0}';
+const MARK_END: char = '\u{FDE1}';
+const MARK_DIGITS: std::ops::RangeInclusive<char> = '\u{FDD0}'..='\u{FDDF}';
+
+fn is_mark(c: char) -> bool {
+    MARK_DIGITS.contains(&c) || c == MARK_START || c == MARK_END
+}
+
+fn marker(index: usize) -> String {
+    let digits = format!("{index:x}");
+    let digits = digits
+        .chars()
+        .filter_map(|c| MARK_DIGITS.clone().nth(c.to_digit(16)? as usize));
+    std::iter::once(MARK_START)
+        .chain(digits)
+        .chain(std::iter::once(MARK_END))
+        .collect()
+}
 
 #[derive(Clone)]
 pub(crate) struct TemplateConfig {
@@ -23,6 +40,10 @@ pub(crate) struct TemplateConfig {
     tree: Arc<Value>,
     /// Unresolved keys, the index is used in the marker
     unresolved: Arc<Vec<(String, Unresolved)>>,
+}
+
+fn unresolved_error(key: &str, reason: impl Display) -> tera::Error {
+    tera::Error::message(format!("key '{key}' is unresolved: {reason}"))
 }
 
 impl TemplateConfig {
@@ -37,7 +58,7 @@ impl TemplateConfig {
         let unresolved: Vec<(String, Unresolved)> = unresolved.into_iter().collect();
         let mut for_templates = values.clone();
         for (index, (key, _)) in unresolved.iter().enumerate() {
-            for_templates.insert(key.clone(), format!("{MARK_START}{index}{MARK_END}"));
+            for_templates.insert(key.clone(), marker(index));
         }
         Self {
             values: Arc::new(values),
@@ -54,21 +75,36 @@ impl TemplateConfig {
         })
     }
 
-    /// Unresolved keys whose value appears in a rendered file: (key, reason)
-    pub(crate) fn unresolved_in(&self, rendered: &str) -> Vec<(String, String)> {
-        let mut indexes: Vec<usize> = rendered
-            .split(MARK_START)
-            .skip(1)
-            .filter_map(|part| part.split_once(MARK_END))
-            .filter_map(|(index, _)| index.parse().ok())
-            .collect();
-        indexes.sort_unstable();
-        indexes.dedup();
-        indexes
-            .into_iter()
-            .filter_map(|index| self.unresolved.get(index))
-            .map(|(key, reason)| (key.clone(), reason.to_string()))
-            .collect()
+    /// Unresolved keys whose value appears in a text: (key, reason). All of
+    /// them if a marker was cut by a filter (`truncate`, `split`...).
+    pub(crate) fn unresolved_in(&self, text: &str) -> Vec<(String, String)> {
+        let marks: String = text.chars().filter(|c| is_mark(*c)).collect();
+        if marks.is_empty() {
+            return Vec::new();
+        }
+        let mut left = marks.clone();
+        let mut found = Vec::new();
+        for (index, (key, reason)) in self.unresolved.iter().enumerate() {
+            let marker = marker(index);
+            if marks.contains(&marker) {
+                left = left.replace(&marker, "");
+                found.push((key.clone(), reason.to_string()));
+            }
+        }
+        if !left.is_empty() {
+            let all = self.unresolved.iter();
+            return all.map(|(k, r)| (k.clone(), r.to_string())).collect();
+        }
+        found
+    }
+
+    /// Error if a text contains an unresolved value: check of the filters whose
+    /// output does not contain their input (`sha256`, `b64_encode`...)
+    pub(crate) fn check_resolved(&self, text: &str) -> TeraResult<()> {
+        match self.unresolved_in(text).first() {
+            Some((key, reason)) => Err(unresolved_error(key, reason)),
+            None => Ok(()),
+        }
     }
 
     /// Template context: keys as nested objects and lists
@@ -79,9 +115,7 @@ impl TemplateConfig {
     pub(crate) fn get(&self, name: &str) -> TeraResult<String> {
         let key = canonical_key(name);
         if let Some((_, reason)) = self.unresolved.iter().find(|(k, _)| *k == key) {
-            return Err(tera::Error::message(format!(
-                "get_config: key '{name}' is unresolved: {reason}"
-            )));
+            return Err(unresolved_error(name, reason));
         }
         self.values.get(key.as_ref()).cloned().ok_or_else(|| {
             tera::Error::message(format!(
@@ -151,5 +185,27 @@ mod tests {
             config.unresolved_in("x=v"),
             [] as [(std::string::String, std::string::String); 0]
         );
+    }
+
+    #[test]
+    fn markers_found_even_when_cut() {
+        let unresolved = |i: usize| (format!("k{i:02}"), Unresolved::Missing("m".to_string()));
+        let config = TemplateConfig::new(Resolved {
+            unresolved: (0..20).map(unresolved).collect(),
+            ..Resolved::default()
+        });
+        let found = |text: &str| -> Vec<String> {
+            let keys = config.unresolved_in(text).into_iter();
+            keys.map(|(key, _)| key).collect()
+        };
+        assert_eq!(
+            found(&format!("{}{}", marker(17), marker(1))),
+            ["k01", "k17"]
+        );
+        // Truncated: the key is unknown, all of them are listed
+        assert_eq!(found(&marker(1)[..3]).len(), 20);
+        assert_eq!(found("any text \u{E000}").len(), 0);
+        assert!(config.check_resolved("text").is_ok());
+        assert!(config.check_resolved(&marker(3)).is_err());
     }
 }

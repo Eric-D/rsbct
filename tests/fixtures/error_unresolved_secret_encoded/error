@@ -1,0 +1,2 @@
+cannot render the template secret.yaml
+key 'db.password' is unresolved: ${MISSING_SECRET} does not exist

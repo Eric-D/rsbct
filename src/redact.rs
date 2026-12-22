@@ -15,9 +15,14 @@ pub(crate) fn set_show_values(show: bool) {
     SHOW_VALUES.store(show, Ordering::Relaxed);
 }
 
+/// `--show-values` is set
+pub(crate) fn show_values() -> bool {
+    SHOW_VALUES.load(Ordering::Relaxed)
+}
+
 /// Value to write in a log: masked unless `--show-values`
 pub(crate) fn shown(value: &str) -> &str {
-    masked(value, SHOW_VALUES.load(Ordering::Relaxed))
+    masked(value, show_values())
 }
 
 fn masked(value: &str, show: bool) -> &str {

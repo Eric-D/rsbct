@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The byte order mark at the start of a configuration file is ignored.
 - Keys mixing indexes and names (`x.0` and `x.foo`) always give an object.
 
+### Templates
+
+- An unresolved `${...}` value is a blocking error even when a filter transforms it (`b64_encode`, `sha256`, `urlencode`, `slugify`, `calcul`, `length`, `truncate`…), for instance in a Kubernetes `Secret`.
+
+### Security
+
+- The requests and responses exchanged with the Spring Cloud Config server are never logged, even with `-vv` or `RUST_LOG=trace`: their dump contained the credentials and the values.
+- Configuration values are masked in the errors of `calcul`, `int`, `float` and `date`.
+- `--help` does not show the value of `SPRING_CLOUD_CONFIG_URI`, which may contain a password.
+
 ### Distribution
 
 - Linux binaries are now static musl builds only (x86_64 and ARM64): they run on every distribution, whatever its glibc version.

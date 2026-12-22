@@ -29,8 +29,8 @@ Dependencies are updated by Dependabot (`.github/dependabot.yml`): one grouped p
 
 | Module | Role |
 | :--- | :--- |
-| `src/main.rs` | Thin binary: parses the command line, sets up logging, calls `run`, prints the error (single exit point) |
-| `src/cli/` | Command line (clap): options, environment variables, log level; `ai_help.rs` generates `--help-ai` from clap |
+| `src/main.rs` | Thin binary: parses the command line, sets up the logs, calls `run`, prints the error (single exit point) |
+| `src/cli/` | Command line (clap): options, environment variables; `logging.rs`; `ai_help.rs` generates `--help-ai` from clap |
 | `src/lib.rs` | `Options` and `run`: load -> merge -> resolve -> generate |
 | `src/config/` | Configuration sources and merge: `local/` (`properties.rs`, `yaml.rs`), `env.rs`, `scc.rs` (Spring Cloud Config client), `resolver.rs` (`${...}` placeholders) |
 | `src/template/` | Generation: `engine.rs` (the steps: read, render, write), `context.rs` (`get_config`, unresolved keys), `tree.rs` (flat keys to nested objects), `input.rs` and `glob.rs` (files to render or copy), `include.rs`, `render.rs`, `output.rs`, `ext/` (functions and filters: `calcul`, `flatten`, `sha256`...) |
