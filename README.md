@@ -149,7 +149,7 @@ Every option can also be set with an environment variable: the **Spring name** w
 | `--output-dir` | `RSBCT_OUTPUT_DIR` | `./output` | Output folder |
 | `--exclude` | `RSBCT_EXCLUDE` | *(none)* | Glob of the files never generated (e.g. included partials `_partials/**`). Repeatable or comma separated |
 | `--copy` | `RSBCT_COPY` | *(none)* | Glob of the files copied as is, without rendering (e.g. `*.png`, `helm/`). Repeatable or comma separated |
-| `--clean-output` | `RSBCT_CLEAN_OUTPUT` | `false` | Deletes and recreates the output folder before writing. Refused for `/`, the home folder, the current folder (or a parent) and a folder containing the templates |
+| `--clean-output` | `RSBCT_CLEAN_OUTPUT` | `false` | Empties the output folder before writing (the folder itself is kept: it may be a mounted volume). Refused for `/`, the home folder, the current folder (or a parent) and a folder containing the templates |
 | `--dry-run` | `RSBCT_DRY_RUN` | `false` | Loads the configuration and renders every template without writing anything: lists the files that would be generated |
 
 **Logs and help**
@@ -184,7 +184,7 @@ rsbct --input-dir ./my-templates --output-dir /etc/my-app --clean-output \
 rsbct --dry-run -q
 ```
 
-**Template files**: all files of the templates folder are templates (UTF-8 text), generated at the same relative path in the output folder, **with the permissions of the template** (an executable script stays executable). `--exclude` files are never generated but can still be used by `{% include %}`; `--copy` files are copied byte for byte (images, keystores, a Helm chart or a workflow already containing `{{ }}`). Globs: `*` and `?` do not cross `/`, `**` matches sub-folders, a pattern without `/` applies to the file name in every folder (`*.png`), `folder/` means its whole content. Symbolic links are ignored (warning).
+**Template files**: all files of the templates folder are templates (UTF-8 text), generated at the same relative path in the output folder, **with the permissions of the template** (an executable script stays executable). `--exclude` files are never generated but can still be used by `{% include %}`; `--copy` files are copied byte for byte (images, keystores, a Helm chart or a workflow already containing `{{ }}`). Globs: `*` and `?` do not cross `/`, `**` matches sub-folders, a pattern without `/` applies to the file name in every folder (`*.png`), `folder/` means its whole content. Symbolic links are ignored (warning). An output folder located inside the templates folder is ignored too; the same folder for both is an error.
 
 By default the output folder is not emptied: generated files are overwritten, the other files are kept.
 
@@ -236,7 +236,7 @@ Templates use [Tera 2](https://github.com/Keats/tera) (a Jinja2-like syntax). Th
 
 **`sha256`**: hexadecimal SHA-256 digest, `{{ "secret" | sha256 }}` or `{{ sha256(value="secret") }}`.
 
-**Includes**: paths relative to the current template first, then to the templates folder (a leading `/` forces the latter); lists and `ignore missing` are supported.
+**Includes**: paths relative to the current template first, then to the templates folder (a leading `/` forces the latter), `../` accepted inside the templates folder; lists and `ignore missing` are supported.
 
 ```jinja
 {% include "partials/header.html" %}
@@ -260,6 +260,7 @@ Any blocking error is printed with its causes and the program exits with code `1
 | Unreadable `application*` file, invalid YAML or invalid `on-profile` expression | Error |
 | Spring Cloud Config unreachable, `401` / `403`, `404`, invalid JSON | Error with the cause (after the retries for transient errors) |
 | Output folder or file not writable | Error with the path |
+| Same folder for `--input-dir` and `--output-dir` | Error, nothing is written |
 | `--clean-output` on a dangerous folder | Error, nothing is deleted |
 | Missing `${key}` without default or circular reference, **used** by a template | Error with the key and the reason (`a -> b -> a` for a cycle) |
 | Missing `${key}` or circular reference **not used** | Warning |

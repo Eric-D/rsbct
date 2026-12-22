@@ -1,10 +1,11 @@
 //! In-memory rendering of the templates
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use log::debug;
 use regex::Regex;
-use tera::Context;
+use tera::{Context, ErrorKind, Tera};
 
 use super::context::TemplateConfig;
 use super::ext::build_tera;
@@ -17,6 +18,12 @@ use crate::static_regex;
 /// Tera lists every context variable (all the environment variables too)
 static RE_AVAILABLE_VARS: LazyLock<Regex> =
     LazyLock::new(|| static_regex(r" Available variables: [^\n]*"));
+
+/// Template of an error report
+static RE_LOCATION: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"--> (.+):\d+:\d+|is defined in both `([^`]+)`"));
+static RE_UNKNOWN_DEFINITION: LazyLock<Regex> =
+    LazyLock::new(|| static_regex(r"^error: (?:Unknown component|Block) `([^`]+)`"));
 
 /// Conversion errors (`int`, `float`, `date`) quote the value
 static RE_QUOTED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
@@ -38,27 +45,64 @@ fn tera_error_message(err: &tera::Error) -> String {
         .into_owned()
 }
 
-/// Parses every template on its own (the others replaced by empty templates
-/// so that the includes resolve) and returns the errors
+/// Invalid templates with their errors, when Tera refuses the whole set. The
+/// syntax errors come from each template parsed alone; the other errors
+/// (unknown filter, missing include...) need all the templates.
 fn invalid_templates(
     config: &TemplateConfig,
     templates: &[(String, String)],
 ) -> Vec<(String, String)> {
-    templates
-        .iter()
-        .filter_map(|(name, content)| {
-            let mut tera = build_tera(config);
-            let single = templates.iter().map(|(other, _)| {
-                if other == name {
-                    (other.as_str(), content.as_str())
-                } else {
-                    (other.as_str(), "")
-                }
-            });
-            tera.add_raw_templates(single)
-                .err()
-                .map(|e| (name.clone(), tera_error_message(&e)))
-        })
+    let mut invalid: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut broken_sources = String::new();
+    for (name, content) in templates {
+        if let Err(err) = Tera::default().add_raw_template(name, content)
+            && matches!(err.kind(), ErrorKind::SyntaxError(_))
+        {
+            invalid.insert(name.clone(), vec![tera_error_message(&err)]);
+            broken_sources.push_str(content);
+        }
+    }
+
+    // The templates with a syntax error are replaced by empty ones
+    let parsed = templates.iter().map(|(name, content)| {
+        let content = if invalid.contains_key(name) {
+            ""
+        } else {
+            content
+        };
+        (name.as_str(), content)
+    });
+    if let Err(err) = build_tera(config).add_raw_templates(parsed) {
+        let message = tera_error_message(&err);
+        let located: Vec<(String, String)> = match err.kind() {
+            ErrorKind::CircularInclude { tpl, .. }
+            | ErrorKind::CircularExtend { tpl, .. }
+            | ErrorKind::MissingParent { current: tpl, .. } => vec![(tpl.clone(), message)],
+            // One report per error, separated by an empty line
+            _ => message
+                .split("\n\n")
+                .map(|report| {
+                    let name = RE_LOCATION
+                        .captures(report)
+                        .and_then(|c| c.get(1).or_else(|| c.get(2)))
+                        .map_or("", |m| m.as_str());
+                    (name.to_string(), report.to_string())
+                })
+                .collect(),
+        };
+        for (name, report) in located {
+            // Defined by a template with a syntax error: not an error of this one
+            let defined_elsewhere = RE_UNKNOWN_DEFINITION
+                .captures(&report)
+                .is_some_and(|c| broken_sources.contains(&c[1]));
+            if !defined_elsewhere {
+                invalid.entry(name).or_default().push(report);
+            }
+        }
+    }
+    invalid
+        .into_iter()
+        .map(|(name, reports)| (name, reports.join("\n")))
         .collect()
 }
 
@@ -382,5 +426,38 @@ mod tests {
             assert!(!err.contains("hunter2"), "{filter}: {err}");
             assert!(err.contains("t.txt:1:"), "{filter}: {err}");
         }
+    }
+
+    #[test]
+    fn invalid_templates_are_listed_with_their_own_errors() {
+        let invalid = |templates: &[(&str, &str)]| render_set(templates, &[], "").unwrap_err();
+
+        let err = invalid(&[("a", r#"{% include "b" %}"#), ("b", r#"{% include "a" %}"#)]);
+        assert!(err.starts_with("1 invalid template(s) out of 2"), "{err}");
+        assert!(err.contains("Circular include"), "{err}");
+
+        // `ok` uses a component of `lib`, valid or not
+        let ok = ("ok", "{{<hi />}}");
+        let lib = ("lib", "{% component hi() %}HI{% endcomponent hi %}");
+        let err = invalid(&[lib, ok, ("bad", "{{ oops")]);
+        assert!(err.starts_with("1 invalid template(s) out of 3"), "{err}");
+        let err = invalid(&[("lib", "{% component hi() %}{{ oops"), ok]);
+        assert!(err.starts_with("1 invalid template(s) out of 2"), "{err}");
+        assert!(err.contains("invalid template lib"), "{err}");
+
+        // Several errors in a template, syntax errors and unknown names
+        let err = invalid(&[("a", "{{ x | f1 }}{{ x | f2 }}"), ("b", "{% if %}"), lib]);
+        assert!(err.starts_with("2 invalid template(s) out of 3"), "{err}");
+        for expected in ["`f1`", "`f2`", "invalid template b"] {
+            assert!(err.contains(expected), "{expected}: {err}");
+        }
+
+        let err = invalid(&[lib, ("lib2", lib.1)]);
+        assert!(
+            err.contains("invalid template lib: Component `hi`"),
+            "{err}"
+        );
+        let err = invalid(&[("child", r#"{% extends "nope" %}"#)]);
+        assert!(err.contains("invalid template child"), "{err}");
     }
 }

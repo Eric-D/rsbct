@@ -136,7 +136,7 @@ Values are masked (`****`) in the logs and the error messages, unless `--show-va
   A result without unit is a number, shown without `.0` when whole (`"1+1" | calcul` -> `2`).
 - `"text" | sha256` / `sha256(value="text")`: hexadecimal SHA-256 digest.
 - `{% include "path" %}`: path relative to the current template first, then relative to `--input-dir`
-  (`/` prefix = from `--input-dir`). List accepted: `{% include ["a.txt", "b.txt"] %}` (first existing).
+  (`/` prefix = from `--input-dir`), `../` accepted inside `--input-dir`. List accepted: `{% include ["a.txt", "b.txt"] %}` (first existing).
   `ignore missing` accepted: `{% include "x.txt" ignore missing %}`.
   Included files are generated too, unless excluded: `--exclude "_partials/**"`.
 - Files of `--input-dir`: all of them are templates (UTF-8 text), generated at the same relative path in
@@ -144,7 +144,7 @@ Values are masked (`****`) in the logs and the error messages, unless `--show-va
   (still usable by `include`). `--copy <glob>`: copied byte for byte without rendering (binaries, Helm chart
   containing `{{`). Globs: `*` and `?` without `/`, `**` = sub-folders, pattern without `/` = file name
   in every folder (`*.png`), `folder/` = its whole content. Options repeatable or comma separated.
-  Symbolic links ignored (warning). Non UTF-8 file outside `--copy`: error.
+  Symbolic links ignored (warning). `--output-dir` inside `--input-dir`: ignored when reading; the same folder: error. Non UTF-8 file outside `--copy`: error.
 - Tera 2 engine (Jinja2 syntax): `x[0]` (not `x.0`), missing key = error (use `x?.y`,
   `default(value=...)` or `is defined`), no macros (components),
   Tera 2 filters (`str`, `escape_html`...). Also available: `date`, `now()`, `slugify`, `urlencode`,
@@ -162,7 +162,7 @@ Values are masked (`****`) in the logs and the error messages, unless `--show-va
 - Every template is rendered in memory before writing: on error, every error is listed
   and nothing is written (the output folder is neither created nor emptied).
 - Without `--clean-output`, the files already in `--output-dir` are kept (overwritten when generated again).
-- `--clean-output` is refused when the output folder is `/`, the home folder, the current folder (or a parent)
+- `--clean-output` empties the output folder, without deleting the folder itself (it may be a mounted volume). It is refused when the output folder is `/`, the home folder, the current folder (or a parent)
   or when it contains `--input-dir`.
 - `--dry-run`: configuration loaded and templates rendered (same errors, same exit code) without writing anything.
 - Logs on stderr: `-v` (debug), `-vv` (trace), `-q` (warn), `-qq` (error); otherwise `RUST_LOG` (default info).

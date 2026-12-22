@@ -1,35 +1,51 @@
 //! `include` paths (Tera only accepts one path, relative to `--input-dir`):
 //! paths relative to the current template, lists and `ignore missing`
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::static_regex;
 
-static RE_INCLUDE: LazyLock<Regex> =
-    LazyLock::new(|| static_regex(r"(?s)\{%(-?)\s*include\s+(.+?)\s*(-?)%\}"));
+/// `include` tag, or a block whose content must stay as is (`raw`, comment)
+static RE_INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
+    static_regex(
+        r"(?s)\{%-?\s*raw\s*-?%\}.*?\{%-?\s*endraw\s*-?%\}|\{#.*?#\}|\{%(-?)\s*include\s+(.+?)\s*(-?)%\}",
+    )
+});
 static RE_STRINGS: LazyLock<Regex> = LazyLock::new(|| static_regex(r#""([^"]+)"|'([^']+)'"#));
 static RE_IGNORE_MISSING: LazyLock<Regex> =
     LazyLock::new(|| static_regex(r"\s+ignore\s+missing\s*$"));
 
+/// Path without `.` nor `..`. `None` if it goes out of `--input-dir`.
+fn normalize(path: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
 /// Path of an include: relative to the current template if it exists,
 /// otherwise relative to `--input-dir` (a leading `/` forces the latter).
 fn resolve_include_path(path: &str, current_template: &str, all_templates: &[String]) -> String {
-    if let Some(absolute) = path.strip_prefix('/') {
-        return absolute.to_string();
-    }
-    if let Some(parent) = Path::new(current_template).parent() {
-        let resolved = parent.join(path).to_string_lossy().replace('\\', "/");
-        if all_templates.contains(&resolved) {
-            return resolved;
-        }
-    }
-    path.to_string()
+    let parent = current_template.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let from_root = normalize(path);
+    let from_current = normalize(&format!("{parent}/{path}"))
+        .filter(|resolved| !path.starts_with('/') && all_templates.contains(resolved));
+    from_current
+        .or(from_root)
+        .unwrap_or_else(|| path.to_string())
 }
 
-/// Rewrites the `include` tags for Tera: relative paths, list `["a", "b"]` (first existing template) and `ignore missing`.
+/// Rewrites the `include` tags for Tera: relative paths, list `["a", "b"]`
+/// (first existing template) and `ignore missing`.
 pub(crate) fn preprocess_includes(
     content: &str,
     current_template: &str,
@@ -37,7 +53,10 @@ pub(crate) fn preprocess_includes(
 ) -> String {
     RE_INCLUDE
         .replace_all(content, |caps: &regex::Captures| {
-            let (dash_open, expr, dash_close) = (&caps[1], caps[2].trim(), &caps[3]);
+            let Some(expr) = caps.get(2) else {
+                return caps[0].to_string();
+            };
+            let (dash_open, expr, dash_close) = (&caps[1], expr.as_str().trim(), &caps[3]);
             let ignore_missing = RE_IGNORE_MISSING.is_match(expr);
             let expr = RE_IGNORE_MISSING.replace(expr, "");
 
@@ -104,5 +123,32 @@ mod tests {
             preprocess_includes(r#"{% include "b.txt" ignore missing %}"#, "t.txt", &all),
             r#"{% include "b.txt" %}"#
         );
+    }
+
+    #[test]
+    fn parent_folder() {
+        let all = ["common/h.txt".to_string(), "a/b/x.txt".to_string()];
+        let include = |path: &str| {
+            preprocess_includes(&format!("{{% include \"{path}\" %}}"), "a/t.txt", &all)
+        };
+        assert_eq!(
+            include("../common/h.txt"),
+            r#"{% include "common/h.txt" %}"#
+        );
+        assert_eq!(include("./b/../b/x.txt"), r#"{% include "a/b/x.txt" %}"#);
+        assert_eq!(include("common/h.txt"), r#"{% include "common/h.txt" %}"#);
+        // Out of the templates folder: left to Tera, which reports the error
+        assert_eq!(include("../../h.txt"), r#"{% include "../../h.txt" %}"#);
+    }
+
+    #[test]
+    fn raw_blocks_and_comments_are_kept() {
+        for content in [
+            r#"{% raw %}{% include "x" ignore missing %}{% endraw %}"#,
+            r#"{%- raw -%} {% include "x" ignore missing %} {%- endraw -%}"#,
+            r#"{# {% include "x" ignore missing %} #}"#,
+        ] {
+            assert_eq!(preprocess_includes(content, "t.txt", &[]), content);
+        }
     }
 }

@@ -8,7 +8,9 @@ use log::{debug, info};
 
 use super::context::TemplateConfig;
 use super::input::{Selection, read_input_files};
-use super::output::{check_clean_is_safe, copy_permissions, prepare_destination, prepare_output};
+use super::output::{
+    check_clean_is_safe, copy_permissions, output_inside_input, prepare_destination, prepare_output,
+};
 use super::render::render_all;
 use crate::error::{AppError, FileError};
 
@@ -35,7 +37,8 @@ pub(crate) fn generate(config: &TemplateConfig, generation: &Generation) -> Resu
         return Err(FileError::InputDirMissing(input_dir.to_path_buf()).into());
     }
 
-    let input = read_input_files(input_dir, selection)?;
+    let previous_output = output_inside_input(input_dir, output_dir)?;
+    let input = read_input_files(input_dir, previous_output.as_deref(), selection)?;
     let rendered = render_all(config, &input.templates)?;
     if *clean_output {
         check_clean_is_safe(output_dir, input_dir).map_err(FileError::UnsafeClean)?;

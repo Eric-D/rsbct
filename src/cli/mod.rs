@@ -90,7 +90,7 @@ pub(crate) struct Cli {
     /// Glob of the --input-dir files copied as is, without rendering, e.g. binaries (repeatable or comma separated)
     #[arg(long, value_delimiter = ',', env = "RSBCT_COPY")]
     copy: Vec<String>,
-    /// Deletes and recreates the output folder before writing
+    /// Empties the output folder before writing
     #[arg(long, env = "RSBCT_CLEAN_OUTPUT")]
     clean_output: bool,
     /// Loads the configuration and renders every template without writing anything (check)
