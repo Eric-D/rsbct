@@ -64,7 +64,7 @@ pub(crate) struct Cli {
     )]
     spring_cloud_config_retry_duration: u64,
     /// Does not check the TLS certificate of the Spring Cloud Config server
-    #[arg(short = 'k', long, env = "RSBCT_INSECURE")]
+    #[arg(short = 'k', long, env = "RSBCT_INSECURE", value_parser = flag)]
     insecure: bool,
     /// Spring application name (application-<app>* files and Spring Cloud Config path)
     #[arg(long, default_value = "application", env = "SPRING_APPLICATION_NAME")]
@@ -91,16 +91,16 @@ pub(crate) struct Cli {
     #[arg(long, value_delimiter = ',', env = "RSBCT_COPY")]
     copy: Vec<String>,
     /// Empties the output folder before writing
-    #[arg(long, env = "RSBCT_CLEAN_OUTPUT")]
+    #[arg(long, env = "RSBCT_CLEAN_OUTPUT", value_parser = flag)]
     clean_output: bool,
     /// Loads the configuration and renders every template without writing anything (check)
-    #[arg(long, env = "RSBCT_DRY_RUN")]
+    #[arg(long, env = "RSBCT_DRY_RUN", value_parser = flag)]
     dry_run: bool,
     /// Shows the keys overridden while merging the configuration sources
-    #[arg(long, env = "RSBCT_SHOW_OVERRIDES")]
+    #[arg(long, env = "RSBCT_SHOW_OVERRIDES", value_parser = flag)]
     show_overrides: bool,
     /// Shows the configuration values in the logs (masked by default: secrets)
-    #[arg(long, env = "RSBCT_SHOW_VALUES")]
+    #[arg(long, env = "RSBCT_SHOW_VALUES", value_parser = flag)]
     show_values: bool,
     /// More logs: -v (debug), -vv (trace); overrides `RUST_LOG`
     #[arg(short, long, action = ArgAction::Count, conflicts_with = "quiet")]
@@ -113,31 +113,46 @@ pub(crate) struct Cli {
     pub(crate) help_ai: bool,
 }
 
+/// Value of a boolean option in an environment variable. Empty: not set, as
+/// for the other options.
+fn flag(value: &str) -> Result<bool, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "" | "false" | "0" | "no" | "off" => Ok(false),
+        _ => Err("expected true or false".to_string()),
+    }
+}
+
+/// An empty value (`SPRING_CLOUD_CONFIG_URI=${URI:-}` in a CI job) is the same
+/// as no value
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|v| !v.trim().is_empty())
+}
+
 impl From<Cli> for Options {
     fn from(cli: Cli) -> Self {
         // SPRING_PROFILES_ACTIVE (through clap), then ACTIVE_PROFILE, then `default`
-        let active_profile = cli
-            .active_profile
-            .or_else(|| std::env::var("ACTIVE_PROFILE").ok())
-            .filter(|p| !p.trim().is_empty())
+        let active_profile = non_empty(cli.active_profile)
+            .or_else(|| non_empty(std::env::var("ACTIVE_PROFILE").ok()))
             .unwrap_or_else(|| "default".to_string());
         Options {
             scc: SccOptions {
-                uri: cli.spring_cloud_config_uri,
-                username: cli.spring_cloud_config_username,
-                password: cli.spring_cloud_config_password,
-                token: cli.spring_cloud_config_token,
-                token_header: cli.spring_cloud_config_token_header,
-                label: cli.label,
+                uri: non_empty(cli.spring_cloud_config_uri),
+                username: non_empty(cli.spring_cloud_config_username),
+                password: non_empty(cli.spring_cloud_config_password),
+                token: non_empty(cli.spring_cloud_config_token),
+                token_header: non_empty(cli.spring_cloud_config_token_header),
+                label: non_empty(cli.label),
                 insecure: cli.insecure,
                 timeout: Duration::from_secs(cli.spring_cloud_config_timeout),
                 retry_duration: Duration::from_secs(cli.spring_cloud_config_retry_duration),
             },
-            spring_application_name: cli.spring_application_name,
+            spring_application_name: non_empty(Some(cli.spring_application_name))
+                .unwrap_or_else(|| "application".to_string()),
             active_profile,
             show_overrides: cli.show_overrides,
             show_values: cli.show_values,
-            env_prefix: cli.env_prefix,
+            env_prefix: non_empty(cli.env_prefix),
             config_dir: cli.config_dir,
             input_dir: cli.input_dir,
             output_dir: cli.output_dir,
@@ -157,5 +172,41 @@ mod tests {
     #[test]
     fn consistent_cli() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn boolean_variables() {
+        for value in ["true", "1", "YES", " on "] {
+            assert_eq!(flag(value), Ok(true), "{value}");
+        }
+        for value in ["false", "0", "no", "off", ""] {
+            assert_eq!(flag(value), Ok(false), "{value}");
+        }
+        assert!(flag("flase").is_err());
+    }
+
+    #[test]
+    fn empty_values_are_ignored() {
+        let options = |args: &[&str]| {
+            Options::from(Cli::try_parse_from([&["rsbct"], args].concat()).unwrap())
+        };
+        let empty = options(&[
+            "--spring-cloud-config-uri=",
+            "--spring-cloud-config-username=",
+            "--spring-cloud-config-token= ",
+            "--spring-application-name=",
+            "--label=",
+            "--env-prefix=",
+        ]);
+        assert_eq!(empty.scc.uri, None);
+        assert_eq!(empty.scc.username, None);
+        assert_eq!(empty.scc.token, None);
+        assert_eq!(empty.scc.label, None);
+        assert_eq!(empty.env_prefix, None);
+        assert_eq!(empty.spring_application_name, "application");
+
+        let set = options(&["--spring-cloud-config-uri=http://h", "--dry-run"]);
+        assert_eq!(set.scc.uri.as_deref(), Some("http://h"));
+        assert!(set.dry_run && !set.clean_output);
     }
 }

@@ -69,7 +69,8 @@ into `--output-dir` (same relative tree, same file name).
 ";
 
 const REFERENCE: &str = r#"
-Boolean options (`flag`) are enabled without value (`--clean-output`) or with the env variable set to `true`.
+Boolean options (`flag`) are enabled without value (`--clean-output`) or with the env variable set to `true` (or `1`).
+An empty env variable is the same as no variable.
 Command line options win over environment variables. Variables: the Spring name when there is one
 (`SPRING_PROFILES_ACTIVE`, `SPRING_CLOUD_CONFIG_*`, `SPRING_APPLICATION_NAME`), otherwise `RSBCT_<OPTION>`.
 Profile: `--active-profile`, otherwise `SPRING_PROFILES_ACTIVE`, otherwise `ACTIVE_PROFILE`, otherwise `default`.
@@ -88,10 +89,11 @@ Application `application` (default): no `application-application*` files.
    `.properties`: Java format (`=`, `:` or space separator, `\` continuation lines, `\uXXXX`, `#` / `!` comments), documents separated by `#---`
    (same `on-profile` rules).
 2. Environment variables (all of them, or those starting with `--env-prefix`, name as is, e.g. `HOME`).
+   `get_env` reads any variable, whatever the prefix.
 3. Spring Cloud Config when `--spring-cloud-config-uri` is set:
    `GET <uri>/<app>/<profiles>[/<label>]` (label `feature/x` sent as `feature(_)x`, without label: the server one).
-   Auth: Basic (username/password or `user:password@` in the URI) and/or token (`Bearer`, or the
-   `--spring-cloud-config-token-header` header). Transient errors (connection, timeout, 5xx, 408, 429) retried
+   Auth: Basic (username/password or `user:password@` in the URI) or token (`Bearer`, wins over Basic; both are sent with
+   `--spring-cloud-config-token-header`). Transient errors (connection, timeout, 5xx, 408, 429) retried
    during `--spring-cloud-config-retry-duration` (15 s), timeout per request `--spring-cloud-config-timeout` (5 s).
    Arrays / objects of the response flattened (`a[0]`, `a.b`), `null` ignored.
 
