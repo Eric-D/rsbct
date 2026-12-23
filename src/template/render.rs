@@ -272,6 +272,37 @@ mod tests {
     }
 
     #[test]
+    fn calcul_default_value() {
+        let config = [("bad", "floor(b)"), ("l.0", "a")];
+        for (expression, expected) in [
+            ("bad | calcul(default=true)", "floor(b)"),
+            ("bad | calcul(default=0)", "0"),
+            (r#"bad | calcul(default="none")"#, "none"),
+            ("l | calcul(default=true) | json_encode", r#"["a"]"#),
+            ("42 | calcul", "42"),
+            ("1.5 | calcul(default=0)", "1.5"),
+        ] {
+            let result = render(&format!("{{{{ {expression} }}}}"), &config);
+            assert_eq!(result.as_deref(), Ok(expected), "{expression}");
+        }
+        for (expression, expected) in [
+            ("bad | calcul", "cannot compute the expression"),
+            (
+                "bad | calcul(default=false)",
+                "cannot compute the expression",
+            ),
+            ("l | calcul", "expects a string or a number"),
+            (
+                r#""1g * 1g" | calcul"#,
+                "cannot be multiplied by another quantity",
+            ),
+        ] {
+            let err = render(&format!("{{{{ {expression} }}}}"), &config).unwrap_err();
+            assert!(err.contains(expected), "{expression}: {err}");
+        }
+    }
+
+    #[test]
     fn user_templates() {
         let config = [
             ("hdr.postgres.tools.port", "5432"),

@@ -131,7 +131,9 @@ Values are masked (`****`) in the logs and the error messages, unless `--show-va
   `min(a, b)`, `max(a, b)` (two arguments); constants `pi`/`PI`, `e`.
   Not supported: `%`, comparisons, `&& || !`, `if(...)`, `1.5e3`, strings. Infinite result (`1/0`) -> error.
   Byte units accepted (`b`, `k|kb|kib`, `m|mb|mib`, `g|gb|gib`, `t|tb|tib`, base 1024):
-  the result is expressed in the smallest unit present (`"1g - 512m" | calcul` -> `512m`).
+  the result is expressed in the smallest unit present (`"1g - 512m" | calcul` -> `512m`), a number without unit
+  added to a quantity counts as bytes. Quantity / quantity -> number (`"1g / 512m" | calcul` -> `2`). Error: quantity *
+  quantity, number / quantity, `^` and functions other than `floor round ceil trunc abs min max` on a quantity.
   `default=true` returns the input on error, `default=<value>` returns this value; otherwise error.
   A result without unit is a number, shown without `.0` when whole (`"1+1" | calcul` -> `2`).
 - `"text" | sha256` / `sha256(value="text")`: hexadecimal SHA-256 digest.
