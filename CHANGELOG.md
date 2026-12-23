@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
 ### Configuration sources
 
 - A list defined by several sources is replaced as a whole by the last one, as in Spring Boot: `[a, b, c]` then `[x]` gives `[x]`, `[]` gives an empty list. The dotted form `l.1=x` overrides a single item.
@@ -89,5 +91,6 @@ First release.
 
 - Binaries for Linux x86_64 / ARM64 (glibc and static musl), macOS x86_64 / ARM64 and Windows x86_64, with a `SHA256SUMS` file and a CycloneDX SBOM.
 
-[Unreleased]: https://github.com/Eric-D/rsbct/compare/1.0.0...HEAD
+[Unreleased]: https://github.com/Eric-D/rsbct/compare/1.1.0...HEAD
+[1.1.0]: https://github.com/Eric-D/rsbct/releases/tag/1.1.0
 [1.0.0]: https://github.com/Eric-D/rsbct/releases/tag/1.0.0

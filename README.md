@@ -13,7 +13,7 @@ Typical use: generate Kubernetes manifests, nginx or Helm values, scripts or any
 **Prebuilt binaries** for Linux (x86_64 and ARM64, static binaries that run on every distribution), macOS (Intel and Apple Silicon) and Windows are attached to each [release](https://github.com/Eric-D/rsbct/releases), with a `SHA256SUMS` file:
 
 ```bash
-VERSION=1.0.0
+VERSION=1.1.0
 curl -LO https://github.com/Eric-D/rsbct/releases/download/$VERSION/rsbct-$VERSION-x86_64-unknown-linux-musl
 curl -LO https://github.com/Eric-D/rsbct/releases/download/$VERSION/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
