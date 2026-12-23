@@ -23,6 +23,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
@@ -173,6 +175,62 @@ fn repository_example() {
     run_dir("examples", &examples, &examples, &["output", "expected"]);
 }
 
+/// Answers one request with a configuration, returns the port
+fn config_server(body: &'static str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+        while !lines.next().unwrap().unwrap().is_empty() {}
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    port
+}
+
+/// Neither the credentials nor the values are logged, even at the highest
+/// level and in the hexadecimal dumps of the HTTP client
+#[test]
+fn no_secret_in_the_logs() {
+    let port = config_server(
+        r#"{"propertySources":[{"name":"p","source":{"db.password":"VALUESECRET"}}]}"#,
+    );
+    let workdir = tempfile::tempdir().unwrap();
+    fs::create_dir(workdir.path().join("templates")).unwrap();
+    fs::write(workdir.path().join("templates/t"), "{{ db.password }}").unwrap();
+    let uri = format!("http://user:URLSECRET@127.0.0.1:{port}");
+
+    let run = |args: &[&str]| {
+        let mut cmd = Command::cargo_bin("rsbct").unwrap();
+        cmd.current_dir(workdir.path())
+            .env_clear()
+            .env("SPRING_CLOUD_CONFIG_URI", &uri)
+            .env("RUST_LOG", "trace,ureq_proto::util=trace")
+            .args(args);
+        cmd.output().unwrap()
+    };
+    let output = run(&["-vv"]);
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{logs}");
+    assert_eq!(
+        fs::read_to_string(workdir.path().join("output/t")).unwrap(),
+        "VALUESECRET"
+    );
+    assert!(logs.contains("DEBUG ureq::run"), "{logs}");
+    for secret in ["VALUESECRET", "URLSECRET", "ureq_proto::util"] {
+        assert!(!logs.contains(secret), "{secret} in {logs}");
+    }
+
+    let help = run(&["--help"]);
+    assert!(help.status.success());
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("URLSECRET"));
+}
+
 macro_rules! cases {
     ($($name:ident,)*) => {
         $(
@@ -211,6 +269,7 @@ cases! {
     error_profile_expression,
     error_missing_placeholder_used,
     error_circular_reference_used,
+    error_unresolved_secret_encoded,
     env_prefix,
     exclude_and_copy,
     error_several_templates_rendering,

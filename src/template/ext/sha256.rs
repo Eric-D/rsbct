@@ -5,25 +5,24 @@ use std::fmt::Write;
 use sha2::{Digest, Sha256};
 use tera::{Kwargs, State, TeraResult};
 
-/// Function `{{ sha256(value="secret") }}`
-pub(crate) fn sha256_function(kwargs: Kwargs, _: &State) -> TeraResult<String> {
-    match kwargs.get::<&str>("value")? {
-        Some(value) => Ok(sha256_string(value)),
-        None => Err(tera::Error::message(
+/// Argument of the function `{{ sha256(value="secret") }}`
+pub(crate) fn value_argument(kwargs: &Kwargs) -> TeraResult<&str> {
+    kwargs.get::<&str>("value")?.ok_or_else(|| {
+        tera::Error::message(
             "sha256: the 'value' argument is required, e.g. sha256(value=\"secret\")",
-        )),
-    }
+        )
+    })
 }
 
 /// Filter `{{ "secret" | sha256 }}`
-pub(crate) fn sha256_filter(value: &str, _: Kwargs, _: &State) -> String {
-    sha256_string(value)
+#[allow(clippy::unnecessary_wraps)] // signature shared by the text filters
+pub(crate) fn sha256_filter(value: &str, _: Kwargs, _: &State) -> TeraResult<String> {
+    Ok(sha256_string(value))
 }
 
-fn sha256_string(value: &str) -> String {
+pub(crate) fn sha256_string(value: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(value);
-    // sha2 0.11: the digest no longer implements LowerHex
     hasher
         .finalize()
         .iter()

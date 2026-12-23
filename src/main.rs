@@ -1,7 +1,6 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use env_logger::{Builder, Env};
 use log::error;
 use rsbct::{Options, format_error_chain, run};
 
@@ -9,11 +8,7 @@ mod cli;
 
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
-    let mut logger = Builder::from_env(Env::default().default_filter_or("info"));
-    if let Some(level) = cli::log_level(cli.verbose, cli.quiet) {
-        logger.filter_level(level);
-    }
-    logger.init();
+    cli::logging::init(cli.verbose, cli.quiet);
 
     if cli.help_ai {
         print!("{}", cli::ai_help::render());

@@ -103,10 +103,10 @@ environment variable values are taken as is, but can be referenced: `${HOME}`).
 Nested defaults (`${a:${b}-suffix}`), placeholders in the key (`${db.${env}.url}`), several placeholders per value, `\${` for a literal `${` (`\\${` in a .properties),
 `${` without `}` kept as is. Missing key without default or circular reference: the key is unresolved
 (warning); blocking error (exit code 1, with the cause or the cycle `a -> b -> a`) only if a template
-uses it: value present in a generated file, or read by `get_config`.
+uses it: value present in a generated file (even through `b64_encode`, `sha256`, `calcul`...), or read by `get_config`.
 Limit: an unresolved value only tested (`{% if x == "a" %}`) without being written is not detected.
 
-Values are masked (`****`) in the logs, unless `--show-values`.
+Values are masked (`****`) in the logs and the error messages, unless `--show-values`.
 
 ## Configuration in the templates
 

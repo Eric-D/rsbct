@@ -11,16 +11,30 @@ use super::ext::build_tera;
 use super::include::preprocess_includes;
 use super::input::Template;
 use crate::error::{TemplateError, format_error_chain};
+use crate::redact::{MASK, show_values};
 use crate::static_regex;
 
 /// Tera lists every context variable (all the environment variables too)
 static RE_AVAILABLE_VARS: LazyLock<Regex> =
     LazyLock::new(|| static_regex(r" Available variables: [^\n]*"));
 
-/// Tera error message without the (very long) list of available variables
+/// Conversion errors (`int`, `float`, `date`) quote the value
+static RE_QUOTED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+    static_regex(
+        r"(?s)The (string|float) .*? cannot be (converted to an? \w+|parsed as a valid date)(: [^\n]*)?",
+    )
+});
+
+/// Tera error message without the (very long) list of available variables nor
+/// the configuration values
 fn tera_error_message(err: &tera::Error) -> String {
-    RE_AVAILABLE_VARS
-        .replace_all(&format_error_chain(err), "")
+    let message = format_error_chain(err);
+    let message = RE_AVAILABLE_VARS.replace_all(&message, "");
+    if show_values() {
+        return message.into_owned();
+    }
+    RE_QUOTED_VALUE
+        .replace_all(&message, format!("The $1 `{MASK}` cannot be $2"))
         .into_owned()
 }
 
@@ -100,10 +114,22 @@ pub(crate) fn render_all(
                     });
                 }
             }
-            Err(err) => errors.push(TemplateError::Render {
-                name: name.to_string(),
-                message: tera_error_message(&err),
-            }),
+            Err(err) => {
+                // A filter may fail because of an unresolved value: the reason
+                // of the key is more useful than the error of the filter
+                let unresolved = config.unresolved_in(&format_error_chain(&err));
+                errors.push(if unresolved.is_empty() {
+                    TemplateError::Render {
+                        name: name.to_string(),
+                        message: tera_error_message(&err),
+                    }
+                } else {
+                    TemplateError::Unresolved {
+                        name: name.to_string(),
+                        keys: unresolved,
+                    }
+                });
+            }
         }
     }
     match errors.len() {
@@ -119,6 +145,7 @@ pub(crate) fn render_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::resolver::{Resolved, Unresolved};
 
     /// Renders a set of templates, returns the content of `name`
     fn render_set(
@@ -304,5 +331,56 @@ mod tests {
             render(r#"{% if "abc" is matching(pat="^a") %}ok{% endif %}|{{ l[1:3] | join(sep=",") }}|{{ [...l, "d"] | join(sep=",") }}"#, &config).unwrap(),
             "ok|b,c|a,b,c,d"
         );
+    }
+
+    #[test]
+    fn unresolved_value_never_goes_unnoticed() {
+        let config = TemplateConfig::new(Resolved {
+            unresolved: [("pw".to_string(), Unresolved::Missing("SECRET".to_string()))].into(),
+            ..Resolved::default()
+        });
+        for expression in [
+            "pw",
+            "pw | upper",
+            "pw | b64_encode",
+            r#"("user:" ~ pw) | b64_encode"#,
+            "pw | b64_decode",
+            "pw | sha256",
+            "sha256(value=pw)",
+            "pw | urlencode",
+            "pw | urlencode_strict",
+            "pw | slugify",
+            "pw | calcul(default=0)",
+            "pw | length",
+            "pw | truncate(length=1)",
+            "pw | reverse",
+            "pw | int",
+            "pw | float",
+            r#"pw | date(format="%Y")"#,
+            r#"pw | replace(from="x", to="y")"#,
+            r#"pw | default(value="x")"#,
+            "pw | json_encode",
+        ] {
+            let template = Template {
+                name: "t.txt".to_string(),
+                content: format!("{{{{ {expression} }}}}"),
+                generated: true,
+            };
+            let err = render_all(&config, &[template]).unwrap_err().to_string();
+            assert!(
+                err.contains("${SECRET} does not exist"),
+                "{expression}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn values_masked_in_the_errors() {
+        let config = [("pw", "hunter2 \n x")];
+        for filter in ["int", "float", "calcul", r#"date(format="%Y")"#] {
+            let err = render(&format!("{{{{ pw | {filter} }}}}"), &config).unwrap_err();
+            assert!(!err.contains("hunter2"), "{filter}: {err}");
+            assert!(err.contains("t.txt:1:"), "{filter}: {err}");
+        }
     }
 }

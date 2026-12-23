@@ -112,7 +112,7 @@ db.url=${db.${env:dev}.url}
 - The key may contain placeholders too (`db.url` reads `db.dev.url` when `env` is not set).
 - `\${` gives a literal `${` (`doc` is `${not.a.placeholder}`). In a `.properties` file `\` is itself an escape character: write `\\${` (in YAML, unquoted or single-quoted: `\${`).
 - Environment variables can be referenced (`data.dir`), but their own values are taken as is (a variable containing `${...}`, such as `PS1`, is left untouched).
-- A missing key without default, or a circular reference, makes the key **unresolved**: a warning if no template uses it, a **blocking error** if its value ends up in a generated file or is read by `get_config`. Limit: an unresolved value only tested in a condition (`{% if x == "a" %}`) without being written is not detected.
+- A missing key without default, or a circular reference, makes the key **unresolved**: a warning if no template uses it, a **blocking error** if its value ends up in a generated file (even encoded: `b64_encode`, `sha256`…) or is read by `get_config`. Limit: an unresolved value only tested in a condition (`{% if x == "a" %}`) without being written is not detected.
 
 ## Command line
 
@@ -268,8 +268,8 @@ Any blocking error is printed with its causes and the program exits with code `1
 
 The configuration often holds secrets (passwords, CI tokens):
 
-- Configuration **values** are never written to the logs, whatever the level (`-vv`, `--show-overrides`): only keys appear, values are replaced by `****`. `--show-values` shows them; keep it for a local machine, never in a CI with public logs.
-- The password of a Spring Cloud Config URL (`https://user:password@host`) is always masked in logs and error messages.
+- Configuration **values** are never written to the logs, whatever the level (`-vv`, `--show-overrides`): only keys appear, values are replaced by `****`, including in the error messages; the traffic with the Spring Cloud Config server is never dumped. `--show-values` shows them; keep it for a local machine, never in a CI with public logs.
+- The password of a Spring Cloud Config URL (`https://user:password@host`) is always masked in logs, error messages and `--help`.
 - Prefer the `SPRING_CLOUD_CONFIG_PASSWORD` variable to the `--spring-cloud-config-password` option, visible to every user of the machine (`ps`).
 - By default **every** environment variable is available to the templates (in CI: job tokens, etc.). `--env-prefix APP_` restricts them to `APP_*`.
 

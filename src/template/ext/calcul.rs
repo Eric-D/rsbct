@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use tera::{Kwargs, State, TeraResult};
 
+use crate::redact::show_values;
 use crate::static_regex;
 
 static UNIT_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -146,9 +147,12 @@ pub(crate) fn calcul(value: &Value, args: &HashMap<String, Value>) -> Result<Val
             if let Some(def) = default_val {
                 Ok(def)
             } else {
-                Err(format!(
-                    "calcul: cannot compute '{expr}' (from '{expr_raw}'): {e}"
-                ))
+                // The expression often comes from the configuration
+                Err(if show_values() {
+                    format!("calcul: cannot compute '{expr}' (from '{expr_raw}'): {e}")
+                } else {
+                    "calcul: cannot compute the expression (--show-values shows it)".to_string()
+                })
             }
         }
     }

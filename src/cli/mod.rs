@@ -1,13 +1,13 @@
-//! Command line: options, environment variables and log level
+//! Command line: options, environment variables and logs
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{ArgAction, Parser};
-use log::LevelFilter;
 use rsbct::{Options, SccOptions};
 
 pub(crate) mod ai_help;
+pub(crate) mod logging;
 
 /// Generates files from Tera templates and the Spring configuration
 /// (application* files, environment variables, Spring Cloud Config).
@@ -35,7 +35,8 @@ pub(crate) mod ai_help;
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Cli {
     /// Spring Cloud Config server URL (without URL: local configuration only)
-    #[arg(long, env = "SPRING_CLOUD_CONFIG_URI")]
+    // May contain a password: its value is not shown by `--help`
+    #[arg(long, env = "SPRING_CLOUD_CONFIG_URI", hide_env_values = true)]
     spring_cloud_config_uri: Option<String>,
     /// Spring Cloud Config user (Basic Auth)
     #[arg(long, env = "SPRING_CLOUD_CONFIG_USERNAME")]
@@ -112,17 +113,6 @@ pub(crate) struct Cli {
     pub(crate) help_ai: bool,
 }
 
-/// Log level set by -v / -q (otherwise `RUST_LOG`, then info)
-pub(crate) fn log_level(verbose: u8, quiet: u8) -> Option<LevelFilter> {
-    match (verbose, quiet) {
-        (0, 0) => None,
-        (1, _) => Some(LevelFilter::Debug),
-        (v, _) if v >= 2 => Some(LevelFilter::Trace),
-        (_, 1) => Some(LevelFilter::Warn),
-        _ => Some(LevelFilter::Error),
-    }
-}
-
 impl From<Cli> for Options {
     fn from(cli: Cli) -> Self {
         // SPRING_PROFILES_ACTIVE (through clap), then ACTIVE_PROFILE, then `default`
@@ -163,15 +153,6 @@ impl From<Cli> for Options {
 mod tests {
     use super::*;
     use clap::CommandFactory;
-
-    #[test]
-    fn log_levels() {
-        assert_eq!(log_level(0, 0), None);
-        assert_eq!(log_level(1, 0), Some(LevelFilter::Debug));
-        assert_eq!(log_level(3, 0), Some(LevelFilter::Trace));
-        assert_eq!(log_level(0, 1), Some(LevelFilter::Warn));
-        assert_eq!(log_level(0, 2), Some(LevelFilter::Error));
-    }
 
     #[test]
     fn consistent_cli() {
