@@ -34,11 +34,12 @@ pub(crate) struct InputFiles {
     pub(crate) copies: Vec<String>,
 }
 
-/// Regular files of `dir`, recursively. Symbolic links are not followed:
+/// Regular files of `dir`, recursively, except the folder `ignored`. Symbolic links are not followed:
 /// they are ignored, with a warning.
-fn list_files(dir: &Path) -> Result<Vec<DirEntry>, walkdir::Error> {
+fn list_files(dir: &Path, ignored: Option<&Path>) -> Result<Vec<DirEntry>, walkdir::Error> {
     let entries = WalkDir::new(dir)
         .into_iter()
+        .filter_entry(|e| Some(e.path()) != ignored)
         .collect::<Result<Vec<DirEntry>, walkdir::Error>>()?;
     Ok(entries
         .into_iter()
@@ -51,13 +52,14 @@ fn list_files(dir: &Path) -> Result<Vec<DirEntry>, walkdir::Error> {
         .collect())
 }
 
-/// Reads the files of `input_dir`. An excluded file is still a template
+/// Reads the files of `input_dir`, except the folder `ignored`. An excluded file is still a template
 /// usable by `include`, but it is not generated.
 pub(crate) fn read_input_files(
     input_dir: &Path,
+    ignored: Option<&Path>,
     selection: &Selection,
 ) -> Result<InputFiles, FileError> {
-    let files = list_files(input_dir).map_err(|source| FileError::ListTemplates {
+    let files = list_files(input_dir, ignored).map_err(|source| FileError::ListTemplates {
         dir: input_dir.to_path_buf(),
         source,
     })?;
@@ -113,8 +115,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), "a").unwrap();
         std::fs::write(dir.join("sub/b.txt"), "b").unwrap();
+        std::fs::create_dir(dir.join("ignored")).unwrap();
+        std::fs::write(dir.join("ignored/c.txt"), "c").unwrap();
 
-        let mut files: Vec<String> = list_files(dir)
+        let mut files: Vec<String> = list_files(dir, Some(&dir.join("ignored")))
             .unwrap()
             .iter()
             .map(|e| e.file_name().to_str().unwrap().to_string())

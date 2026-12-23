@@ -98,6 +98,8 @@ pub enum FileError {
         #[source]
         source: std::io::Error,
     },
+    #[error("--input-dir and --output-dir are the same folder: {}", .0.display())]
+    SameFolder(PathBuf),
     /// The reason is part of the message (no `#[from]`, which would also
     /// make it a cause displayed a second time)
     #[error("--clean-output refused: {0}")]

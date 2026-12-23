@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Templates
 
 - An unresolved `${...}` value is a blocking error even when a filter transforms it (`b64_encode`, `sha256`, `urlencode`, `slugify`, `calcul`, `length`, `truncate`…), for instance in a Kubernetes `Secret`.
+- `../` accepted in the `include` paths, inside the templates folder; the `include` tags of `raw` blocks and comments are left as is.
+- Circular includes are reported with their chain, and a valid template is no longer listed as invalid because of an error in another one.
+
+### Generation
+
+- `--clean-output` empties the output folder instead of deleting it: it works on a mounted volume, or when the parent folder is read-only.
+- An output folder inside `--input-dir` is not read as templates (`--input-dir .`); the same folder for both is refused.
 
 ### Security
 
