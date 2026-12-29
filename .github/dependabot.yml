@@ -9,6 +9,9 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Paris
+    # A compromised release is usually pulled within days
+    cooldown:
+      default-days: 7
     groups:
       # Major updates get their own pull request
       crates:
@@ -21,6 +24,9 @@ updates:
       day: monday
       time: "06:00"
       timezone: Europe/Paris
+    # A compromised release is usually pulled within days
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
